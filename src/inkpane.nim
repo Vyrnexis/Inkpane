@@ -228,6 +228,9 @@ proc textMissing(app: var App): bool =
       "(Arch) or libsdl3-ttf (Debian, Ubuntu), then restart Inkpane.")
   true
 
+proc drawing(app: App): bool =
+  app.overlays.len > 0
+
 proc overlayFor(app: App, windowId: WindowID): Overlay =
   for overlay in app.overlays:
     if overlay.windowId == windowId:
@@ -846,6 +849,38 @@ proc handleKey(app: var App, event: KeyboardEvent) =
     if event.scancode == SCANCODE_LEFTBRACKET: app.changeSize(-1)
     elif event.scancode == SCANCODE_RIGHTBRACKET: app.changeSize(1)
 
+proc syncDisplays(app: var App) =
+  ## Keeps overlays in step when monitors are plugged in or unplugged while drawing.
+  syncOverlays(app.overlays)
+  if app.drawingOn != nil and app.drawingOn notin app.overlays:
+    app.drawingOn = nil
+  if app.typingOn != nil and app.typingOn notin app.overlays:
+    app.typingOn = nil
+  if app.movingToolbar != nil and app.movingToolbar notin app.overlays:
+    app.movingToolbar = nil
+  if app.hoverOn != nil and app.hoverOn notin app.overlays:
+    app.hoverOn = nil
+    app.hoverButton = -1
+    app.tooltip = false
+  if app.selectOn != nil and app.selectOn notin app.overlays:
+    app.selectOn = nil
+  if app.overlays.len == 0:
+    app.passthrough = false
+    app.selecting = false
+    app.spotlight = false
+    app.help = false
+    app.board = Transparent
+    app.boardHint = false
+    app.boardTookInput = false
+    setTrayDrawing(false)
+    return
+  for overlay in app.overlays:
+    app.updateToolbar(overlay)
+  if app.passthrough:
+    app.setPassthrough(true)
+  else:
+    app.markAllDirty()
+
 proc handleEvent(app: var App, event: Event) =
   case event.`type`
   of EVENT_QUIT:
@@ -959,15 +994,15 @@ proc handleEvent(app: var App, event: Event) =
     if overlay != nil:
       overlay.updateRenderScale()
       overlay.dirty = true
+  of EVENT_DISPLAY_ADDED, EVENT_DISPLAY_REMOVED:
+    if app.drawing:
+      app.syncDisplays()
   else:
     discard
 
 ############################
 # Draw Mode
 ############################
-
-proc drawing(app: App): bool =
-  app.overlays.len > 0
 
 proc showOverlays(app: var App) =
   if app.drawing:

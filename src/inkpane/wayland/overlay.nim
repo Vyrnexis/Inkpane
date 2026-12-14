@@ -21,6 +21,7 @@ type
     renderer*: Renderer
     layer: LayerHandle
     windowId*: WindowID
+    displayId*: DisplayID
     width*: float32       # logical size; mouse coordinates use the same units
     height*: float32
     scene*: Scene
@@ -91,6 +92,7 @@ proc newOverlay(display: DisplayID): Overlay =
     renderer: renderer,
     layer: layer,
     windowId: getWindowID(window),
+    displayId: display,
     width: width.float32,
     height: height.float32,
     dirty: true
@@ -144,3 +146,38 @@ proc openOverlays*(): seq[Overlay] =
     raise
   finally:
     sdlFree(displays)
+
+proc syncOverlays*(current: var seq[Overlay]) =
+  ## Reconciles open overlays with the connected monitors: closes removed ones, opens new
+  ## ones, and keeps existing overlays (and their scenes) intact in display order.
+  var count: cint
+  let displays = getDisplays(count)
+  var live: seq[DisplayID]
+  if not displays.isNil:
+    for i in 0 ..< count:
+      live.add(displays[i])
+    sdlFree(displays)
+
+  var next: seq[Overlay]
+  var kept = newSeq[bool](current.len)
+  for id in live:
+    var found = -1
+    for i, overlay in current:
+      if not kept[i] and overlay.displayId == id and not overlay.closedByCompositor():
+        found = i
+        break
+    if found >= 0:
+      kept[found] = true
+      next.add(current[found])
+    else:
+      try:
+        let created = newOverlay(id)
+        created.updateRenderScale()
+        next.add(created)
+      except OverlayError:
+        discard
+
+  for i, overlay in current:
+    if not kept[i]:
+      overlay.close()
+  current = move(next)
