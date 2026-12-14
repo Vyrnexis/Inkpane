@@ -43,6 +43,7 @@ proc run*(args: openArray[string], input = "", output = false): tuple[code: int,
   var written = 0
   while written < input.len:
     let n = write(stdinPipe[1], input[written].unsafeAddr, input.len - written)
+    if n < 0 and errno == EINTR: continue
     if n <= 0: break
     written += n
   discard close(stdinPipe[1])
@@ -50,13 +51,17 @@ proc run*(args: openArray[string], input = "", output = false): tuple[code: int,
     var buffer: array[4096, char]
     while true:
       let n = read(stdoutPipe[0], buffer[0].addr, buffer.len)
+      if n < 0 and errno == EINTR: continue
       if n <= 0: break
       let start = result.text.len
       result.text.setLen(start + n)
       copyMem(result.text[start].addr, buffer[0].addr, n)
     discard close(stdoutPipe[0])
   var status: cint
-  if waitpid(pid, status, 0) < 0 or not WIFEXITED(status):
+  var waited = waitpid(pid, status, 0)
+  while waited < 0 and errno == EINTR:
+    waited = waitpid(pid, status, 0)
+  if waited < 0 or not WIFEXITED(status):
     result.code = -1
   else:
     result.code = WEXITSTATUS(status)
