@@ -89,8 +89,9 @@ clicking = yes
   afterwards.
 - **It asks you first** before anything that deletes, pays, sends or installs, and it
   never types passwords.
-- **Inkpane must be in click-through** for clicks to reach your apps. Clicks that would
-  draw, or land on Inkpane's toolbar, are refused.
+- **Inkpane must be in click-through** for clicks and keys to reach your apps. Clicks
+  that would draw or land on Inkpane's toolbar, and typing or keys that Inkpane would
+  get instead of the app, are refused.
 - **Typing goes through the clipboard** (install `wl-clipboard`): the text is pasted,
   so any language and keyboard layout works, and your clipboard is put back afterwards.
 - **Turning it off:** delete the lines (or set `clicking = no`). That takes effect

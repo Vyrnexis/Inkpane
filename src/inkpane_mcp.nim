@@ -577,8 +577,10 @@ proc ensureSession() =
       raise newException(ToolError, "The desktop did not allow input control: " &
         getCurrentExceptionMsg())
 
-proc checkReachable(index: int, x, y: float) =
+proc checkReachable(index: int, x, y: float, keys = false) =
   ## A click must reach the app: not draw on Inkpane's overlay, not press its toolbar.
+  ## Keys (`keys`, no point) must not reach Inkpane, which holds the keyboard while
+  ## drawing: there a letter picks a tool, C clears and Esc closes.
   let status = call("Status")
   var open, through: cint
   var bars: GVariant
@@ -586,10 +588,11 @@ proc checkReachable(index: int, x, y: float) =
   g_variant_unref(status)
   defer: g_variant_unref(bars)
   if open != 0 and through == 0:
-    raise newException(ToolError, "Inkpane is in drawing mode, so a click would draw. Ask " &
-      "the user to switch to click-through (1 or V), or call clear and close if your marks " &
-      "are no longer needed.")
-  if open != 0 and index < int(g_variant_n_children(bars)):
+    raise newException(ToolError, "Inkpane is in drawing mode (or showing a board), so " &
+      (if keys: "keys would go to Inkpane, not the app" else: "a click would draw") &
+      ". Ask the user to switch to click-through (1 or V), or call clear and close if " &
+      "your marks are no longer needed.")
+  if not keys and open != 0 and index < int(g_variant_n_children(bars)):
     let bar = g_variant_get_child_value(bars, csize_t(index))
     var bx, by, bw, bh: int32
     g_variant_get(bar, "(iiii)", addr bx, addr by, addr bw, addr bh)
@@ -674,6 +677,7 @@ proc typeText(args: JsonNode): JsonNode =
   let keys = text(args, "paste_keys", "shift+insert")
   if keys notin ["shift+insert", "ctrl+v", "ctrl+shift+v"]:
     raise newException(ToolError, "paste_keys must be shift+insert, ctrl+v or ctrl+shift+v")
+  checkReachable(0, 0, 0, keys = true)
   ensureSession()
   if pasteText(s, keys):
     return reply("Pasted " & $s.runeLen & " characters with " & keys & ". Check the " &
@@ -697,6 +701,7 @@ proc pressKeys(args: JsonNode): JsonNode =
       raise newException(ToolError, "unknown key " & part & " (use names like ctrl, shift, " &
         "alt, enter, tab, esc, up, f5, or a single letter or digit)")
     codes.add(code)
+  checkReachable(0, 0, 0, keys = true)
   ensureSession()
   pressCodes(codes)
   reply("Pressed " & combo & ".")

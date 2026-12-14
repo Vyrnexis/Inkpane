@@ -129,8 +129,8 @@ Even when it is on:
   yourself"). Otherwise keep pointing and let them click: they learn by doing.
 - The first time, the desktop asks the user to allow input control; tell them to
   expect that dialog.
-- Inkpane must be in click-through for clicks to reach apps; if a tool says it is in
-  drawing mode, ask the user to press 1 or V.
+- Inkpane must be in click-through for clicks, typing and keys to reach apps; if a tool
+  says it is in drawing mode, ask the user to press 1 or V.
 - Before each action, say in one line what you're about to do. After it, take a
   screenshot and check the result before the next one. If something unexpected
   appears (a dialog, an error, a different page), stop and describe it to the user.
