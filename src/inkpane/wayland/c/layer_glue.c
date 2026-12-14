@@ -136,12 +136,13 @@ InkLayer *inkpane_layer_create(struct wl_display *display, struct wl_surface *su
 }
 
 /*
- * Click-through: input outside the given rectangle (surface coordinates; zero size for
- * none) and all keyboard input go to the windows below, while the overlay stays visible.
- * Off restores the whole surface as input region and exclusive keyboard focus.
+ * Click-through: input outside the given rectangles (each 4 ints: x, y, width, height in
+ * surface coordinates; zero-size entries are skipped) and all keyboard input go to the
+ * windows below, while the overlay stays visible. Off restores the whole surface as input
+ * region and exclusive keyboard focus.
  */
-void inkpane_layer_set_passthrough(InkLayer *layer, int passthrough,
-                                    int32_t x, int32_t y, int32_t width, int32_t height)
+void inkpane_layer_set_passthrough_rects(InkLayer *layer, int passthrough,
+                                          const int32_t *rects, int count)
 {
     if (!layer || !layer->layer_surface) {
         return;
@@ -149,8 +150,16 @@ void inkpane_layer_set_passthrough(InkLayer *layer, int passthrough,
     if (passthrough && ink_compositor) {
         struct wl_region *region = wl_compositor_create_region(ink_compositor);
         if (region) {
-            if (width > 0 && height > 0) {
-                wl_region_add(region, x, y, width, height);
+            if (rects) {
+                for (int i = 0; i < count; i++) {
+                    int32_t x = rects[i * 4 + 0];
+                    int32_t y = rects[i * 4 + 1];
+                    int32_t w = rects[i * 4 + 2];
+                    int32_t h = rects[i * 4 + 3];
+                    if (w > 0 && h > 0) {
+                        wl_region_add(region, x, y, w, h);
+                    }
+                }
             }
             wl_surface_set_input_region(layer->surface, region);
             wl_region_destroy(region);
@@ -165,6 +174,13 @@ void inkpane_layer_set_passthrough(InkLayer *layer, int passthrough,
     if (layer->display) {
         wl_display_flush(layer->display);
     }
+}
+
+void inkpane_layer_set_passthrough(InkLayer *layer, int passthrough,
+                                    int32_t x, int32_t y, int32_t width, int32_t height)
+{
+    int32_t rect[4] = { x, y, width, height };
+    inkpane_layer_set_passthrough_rects(layer, passthrough, rect, 1);
 }
 
 void inkpane_layer_destroy(InkLayer *layer)

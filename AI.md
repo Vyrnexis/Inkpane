@@ -121,6 +121,7 @@ the latest screenshot of a monitor, origin top-left.
 | `batch` | Many marks in one call, with shared `defaults`, optionally on a board; one undo step |
 | `circle` | Frames a control from its own box, with an optional label outside |
 | `callout` | A step card with an arrow to a control and a step number |
+| `guide_step` | Interactive walkthrough card with **Next**, **I'm stuck**, and **Stop** buttons; waits for the user's click |
 | `add_text`, `add_step_marker` | Text (optionally wrapped or centred) and numbered markers |
 | `save_screenshot` | Saves a full-resolution image of an area to a file |
 | `undo_last`, `clear`, `set_board`, `close` | Remove the last call's marks, clear, show a board, close |

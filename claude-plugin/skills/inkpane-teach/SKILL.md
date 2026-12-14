@@ -28,10 +28,13 @@ Never draw a whole procedure at once. For each step:
    of 2–4 words, or a step marker.
 3. **Explain in chat**, briefly: what to do and *why*. The screen shows *where*; the
    chat says *why*. Never put explanations on screen.
-4. **Wait**: end your turn and ask the user to say "done" (or describe what happened)
-   when they've done it.
-5. **Check**: `screenshot` again. If it worked, `clear` and go to the next step. If not,
-   see "When something goes wrong".
+4. **Wait**: either call `guide_step` (with a short instruction plus `step` and `total`)
+   to show an on-screen card with **Next**, **I'm stuck**, and **Stop** buttons so the
+   user can advance without switching back to chat, or end your turn and ask them to say
+   "done" (or describe what happened) when they've done it.
+5. **Check**: when they click **Next** (or say "done"), `screenshot` again. If it worked,
+   `clear` and go to the next step. If they clicked **I'm stuck** or something went wrong,
+   see "When something goes wrong". If they clicked **Stop**, `clear` and stop.
 
 When the task is done: `clear`, sum up in a sentence or two, and offer to repeat any step.
 

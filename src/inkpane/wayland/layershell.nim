@@ -24,6 +24,8 @@ proc layerCreate(display, surface, output: pointer, nameSpace: cstring,
 proc layerDestroy(layer: LayerHandle) {.importc: "inkpane_layer_destroy", cdecl.}
 proc layerSetPassthrough(layer: LayerHandle, passthrough: cint, x, y, width, height: int32)
   {.importc: "inkpane_layer_set_passthrough", cdecl.}
+proc layerSetPassthroughRects(layer: LayerHandle, passthrough: cint, rects: ptr int32,
+  count: cint) {.importc: "inkpane_layer_set_passthrough_rects", cdecl.}
 proc wl_display_get_fd(display: pointer): cint {.importc, cdecl.}
 
 proc displayFd*(display: pointer): cint =
@@ -43,6 +45,20 @@ proc setPassthrough*(layer: LayerHandle, on: bool, x, y, width, height: int32) =
   ## Click-through: only the given rectangle (zero size: nothing) still takes the pointer,
   ## and the keyboard goes to the windows below.
   layerSetPassthrough(layer, cint(on), x, y, width, height)
+
+proc setPassthrough*(layer: LayerHandle, on: bool, rects: openArray[array[4, int32]]) =
+  ## Click-through: only the given rectangles ([x, y, width, height]) still take the pointer,
+  ## and the keyboard goes to the windows below.
+  if rects.len == 0:
+    layerSetPassthroughRects(layer, cint(on), nil, 0)
+  else:
+    var flat = newSeqOfCap[int32](rects.len * 4)
+    for r in rects:
+      flat.add(r[0])
+      flat.add(r[1])
+      flat.add(r[2])
+      flat.add(r[3])
+    layerSetPassthroughRects(layer, cint(on), addr flat[0], cint(rects.len))
 
 proc destroy*(layer: LayerHandle) =
   layerDestroy(layer)

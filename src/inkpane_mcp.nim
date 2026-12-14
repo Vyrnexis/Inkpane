@@ -13,6 +13,7 @@ const
   MaxSide = 1568.0          # images beyond these limits get resized by the API, which
   MaxPixels = 1_150_000.0   # would break the coordinates we hand to the model
   CaptureTimeoutMs = 130_000   # Inkpane waits up to 120 s for the permission dialog
+  GuideTimeoutMs = 610_000     # Inkpane waits up to 10 min for the user's button click
   # Defaults in screenshot pixels, so marks keep the proportions the model sees whatever
   # the monitor's size: 16 px text is 24 px on screen at 1080p, 35 px on a 3440 px screen.
   DefaultFont = 16.0
@@ -544,6 +545,42 @@ proc close(args: JsonNode): JsonNode =
   g_variant_unref(call("Hide"))
   reply("Closed Inkpane's overlay and cleared all drawing.")
 
+proc guideStep(args: JsonNode): JsonNode =
+  let body = plain(text(args, "text")).strip()
+  if body.len == 0:
+    raise newException(ToolError, "text must not be empty")
+  var step = 0
+  if args.hasKey("step") and args["step"].kind != JNull:
+    if args["step"].kind != JInt or args["step"].getInt < 1:
+      raise newException(ToolError, "step must be an integer >= 1")
+    step = args["step"].getInt
+  var total = 0
+  if args.hasKey("total") and args["total"].kind != JNull:
+    if args["total"].kind != JInt or args["total"].getInt < 1:
+      raise newException(ToolError, "total must be an integer >= 1")
+    total = args["total"].getInt
+  let (index, _) = pick(args)
+  let response = call("GuideStep",
+    g_variant_new("(isii)", cint(index), body.cstring, cint(step), cint(total)),
+    GuideTimeoutMs)
+  var rawAction: cstring
+  g_variant_get(response, "(&s)", addr rawAction)
+  let action = $rawAction
+  g_variant_unref(response)
+  case action
+  of "next":
+    reply("User clicked: next (ready for the next step; take a screenshot to check).")
+  of "stuck":
+    reply("User clicked: stuck (take a screenshot and help them with this step).")
+  of "stop":
+    reply("User clicked: stop (end the walkthrough and clear your marks).")
+  of "timeout":
+    reply("Guide card timed out: timeout (no button clicked within 10 minutes).")
+  of "replaced":
+    reply("Guide card replaced by a newer guide_step call.")
+  else:
+    reply("User clicked: " & action)
+
 ############################
 # Clicking and typing (only when the user allowed it)
 ############################
@@ -835,6 +872,15 @@ proc toolList(): JsonNode =
         "size": {"type": "number", "description": "Font size in screenshot pixels. Default 16."},
         "color": {"type": "string", "description": "Accent for the card's border, arrow and number. Default blue."},
         "monitor": monitorProp}, @["text", "target"])),
+    tool("guide_step", "Show an interactive walkthrough card on the user's screen with " &
+      "Next, I'm stuck, and Stop buttons, and wait for the user to click one (up to 10 " &
+      "minutes). Call this after marking the current step so the user can advance without " &
+      "switching back to chat.",
+      schema("", %*{
+        "text": {"type": "string", "description": "Short instruction shown on the card."},
+        "step": {"type": "integer", "minimum": 1, "description": "Optional current step number."},
+        "total": {"type": "integer", "minimum": 1, "description": "Optional total number of steps."},
+        "monitor": monitorProp}, @["text"])),
     tool("save_screenshot", "Save an image of the screen, with your marks on it, at full " &
       "resolution: for tutorials and documentation. Crop it to the app's window with " &
       "`region` so nothing else on the user's desktop ends up in the file. Ask the user " &
@@ -886,6 +932,7 @@ proc callTool(name: string, args: JsonNode): JsonNode =
       of "batch": batch
       of "circle": circle
       of "callout": callout
+      of "guide_step": guideStep
       of "save_screenshot": saveScreenshot
       of "click": clickTool
       of "scroll": scrollTool

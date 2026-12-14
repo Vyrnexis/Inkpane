@@ -106,11 +106,19 @@ proc updateRenderScale*(overlay: Overlay) =
     overlay.mesh.setPixelSize(1 / scale)
     discard overlay.renderer.setRenderScale(scale, scale)
 
+proc setPassthrough*(overlay: Overlay, on: bool, clickable: openArray[FRect]) =
+  ## Click-through: the drawing stays visible, but only `clickable` rectangles (logical px,
+  ## which are also surface coordinates) still take the pointer, and the keyboard goes elsewhere.
+  var rects = newSeqOfCap[array[4, int32]](clickable.len)
+  for r in clickable:
+    if r.w > 0 and r.h > 0:
+      rects.add([int32(r.x), int32(r.y), int32(ceil(r.w)), int32(ceil(r.h))])
+  overlay.layer.setPassthrough(on, rects)
+
 proc setPassthrough*(overlay: Overlay, on: bool, clickable: FRect) =
   ## Click-through: the drawing stays visible, but only `clickable` (logical px, which are
   ## also surface coordinates) still takes the pointer, and the keyboard goes elsewhere.
-  overlay.layer.setPassthrough(on, int32(clickable.x), int32(clickable.y),
-    int32(ceil(clickable.w)), int32(ceil(clickable.h)))
+  overlay.setPassthrough(on, [clickable])
 
 proc closedByCompositor*(overlay: Overlay): bool =
   overlay.layer.closed

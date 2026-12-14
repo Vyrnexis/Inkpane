@@ -108,6 +108,13 @@ const
       <arg name="height" type="i" direction="in"/>
       <arg name="path" type="s" direction="out"/>
     </method>
+    <method name="GuideStep">
+      <arg name="monitor" type="i" direction="in"/>
+      <arg name="text" type="s" direction="in"/>
+      <arg name="step" type="i" direction="in"/>
+      <arg name="total" type="i" direction="in"/>
+      <arg name="action" type="s" direction="out"/>
+    </method>
   </interface>
 </node>"""
 
@@ -118,6 +125,18 @@ const
   LaserFadeMs = 900'u64
   AiShotNoticeMs = 2000'u64
   AiShotNotice = "AI took a screenshot"
+  GuideTimeoutMs = 600_000'u64   # 10 minutes
+  GuideTextSize = 15'f32
+  GuideButtonSize = 14'f32
+  GuidePadX = 18'f32
+  GuidePadY = 14'f32
+  GuideGap = 12'f32
+  GuideButtonPadX = 14'f32
+  GuideButtonPadY = 6'f32
+  GuideButtonGap = 10'f32
+  GuideButtonRadius = 6'f32
+  GuideMaxTextWidth = 520'f32
+  GuideTopMargin = 56'f32
 
 type
   Command = enum            # values are the D-Bus method names of our service
@@ -135,6 +154,7 @@ type
     CmdUndoAi = "UndoAi"
     CmdSetBoard = "SetBoard"
     CmdCapture = "Capture"
+    CmdGuideStep = "GuideStep"
 
   Call = object   # a D-Bus method call, answered once the main loop has run it
     command: Command
@@ -143,6 +163,22 @@ type
 
   Board = enum
     Transparent, Whiteboard, Blackboard
+
+  GuideAction = enum
+    GuideNext, GuideStuck, GuideStop
+
+  GuideCard = object
+    active: bool
+    invocation: pointer
+    overlay: Overlay
+    text: string
+    step, total: int
+    deadline: uint64
+    wrapped: string
+    wrappedForWidth: float32
+    textX: float32
+    bounds: FRect
+    buttons: array[GuideAction, FRect]
 
   App = object
     settings: Settings
@@ -179,6 +215,7 @@ type
     capturing: bool      # a clean frame for a screenshot: none of Inkpane's own UI
     aiShotNoticeUntil: uint64   # show a brief top-right chip after an AI screenshot
     aiGroups: int        # Draw and DrawMany calls so far: each one's items share a group
+    guide: GuideCard     # interactive AI walkthrough card waiting for a button click
     tour: Tour
     undos, screenshots, closes: int   # counted for the tour
     warnedNoText: bool
@@ -190,6 +227,10 @@ type
     scene: Scene             # empty; Ctrl+Z brings the drawing back
 
   ActionError = object of CatchableError
+
+const
+  GuideButtonLabels: array[GuideAction, string] = ["Next", "I'm stuck", "Stop"]
+  GuideActionNames: array[GuideAction, string] = ["next", "stuck", "stop"]
 
 var
   pendingCommands: seq[Command]   # from the tray, the shortcut, keys and signals
@@ -437,7 +478,127 @@ proc drawLaser(app: App, overlay: Overlay, background: FColor) =
     i = j
   overlay.renderer.draw(mesh)
 
-proc render(app: App, overlay: Overlay) =
+proc roundedRectPath(rect: FRect, radius: float32): seq[FPoint] =
+  const CornerSegments = 5
+  let r = min(radius, min(rect.w, rect.h) / 2)
+  let corners = [
+    (FPoint(x: rect.x + rect.w - r, y: rect.y + r), -PI / 2),
+    (FPoint(x: rect.x + rect.w - r, y: rect.y + rect.h - r), 0.0),
+    (FPoint(x: rect.x + r, y: rect.y + rect.h - r), PI / 2),
+    (FPoint(x: rect.x + r, y: rect.y + r), PI)
+  ]
+  for (c, start) in corners:
+    for i in 0 .. CornerSegments:
+      let angle = float32(start + float(i) / CornerSegments * PI / 2)
+      result.add(FPoint(x: c.x + cos(angle) * r, y: c.y + sin(angle) * r))
+  result.add(result[0])
+
+proc wrapGuideText(text: string, size, maxWidth: float32): string =
+  var lines: seq[string]
+  for paragraph in text.split('\n'):
+    var line = ""
+    for word in paragraph.splitWhitespace():
+      let candidate = if line.len == 0: word else: line & " " & word
+      if line.len > 0 and measureText(candidate, size).x > maxWidth:
+        lines.add(line)
+        line = word
+      else:
+        line = candidate
+    lines.add(line)
+  lines.join("\n")
+
+proc guideDisplayText(guide: GuideCard): string =
+  if guide.step > 0 and guide.total > 0:
+    "Step " & $guide.step & " of " & $guide.total & " · " & guide.text
+  elif guide.step > 0:
+    "Step " & $guide.step & " · " & guide.text
+  else:
+    guide.text
+
+proc guideHit(app: App, overlay: Overlay): int =
+  if not app.guide.active or app.guide.overlay != overlay or not overlay.pointerInside or
+      app.drawingOn != nil or app.movingToolbar != nil:
+    return -1
+  for a in GuideAction:
+    if overlay.pointer in app.guide.buttons[a]:
+      return ord(a)
+  -1
+
+proc layoutGuide(app: var App, overlay: Overlay) =
+  if not app.guide.active or app.guide.overlay != overlay or not textAvailable():
+    return
+  let maxTextW = clamp(overlay.width - 2 * GuidePadX - 40'f32, 160'f32, GuideMaxTextWidth)
+  if app.guide.wrapped.len == 0 or abs(app.guide.wrappedForWidth - maxTextW) > 0.5'f32:
+    app.guide.wrapped = wrapGuideText(app.guide.guideDisplayText(), GuideTextSize, maxTextW)
+    app.guide.wrappedForWidth = maxTextW
+  let textExtent = measureText(app.guide.wrapped, GuideTextSize)
+  var buttonWidths: array[GuideAction, float32]
+  var buttonsW = 0'f32
+  var buttonH = 0'f32
+  for a in GuideAction:
+    let sz = measureText(GuideButtonLabels[a], GuideButtonSize)
+    buttonWidths[a] = ceil(sz.x + 2 * GuideButtonPadX)
+    buttonsW += buttonWidths[a]
+    buttonH = max(buttonH, ceil(sz.y + 2 * GuideButtonPadY))
+  buttonsW += float32(ord(high(GuideAction))) * GuideButtonGap
+  let cardW = ceil(max(textExtent.x, buttonsW) + 2 * GuidePadX)
+  let cardH = ceil(GuidePadY + textExtent.y + GuideGap + buttonH + GuidePadY)
+  let cardX = clamp(round((overlay.width - cardW) / 2), 12'f32, max(overlay.width - cardW - 12'f32, 12'f32))
+  let bar = overlay.toolbar.bounds
+  let barAtTopCentre = not app.hideToolbar and bar.w > 0 and bar.y < 140'f32 and
+    bar.x < cardX + cardW and bar.x + bar.w > cardX
+  let rawY = if barAtTopCentre: bar.y + bar.h + 12'f32 else: GuideTopMargin
+  let cardY = clamp(round(rawY), 12'f32, max(overlay.height - cardH - 12'f32, 12'f32))
+  app.guide.bounds = FRect(x: cardX, y: cardY, w: cardW, h: cardH)
+  app.guide.textX = if '\n' in app.guide.wrapped: cardX + GuidePadX
+                    else: round(cardX + (cardW - textExtent.x) / 2)
+  var bx = round(cardX + (cardW - buttonsW) / 2)
+  let by = round(cardY + GuidePadY + textExtent.y + GuideGap)
+  for a in GuideAction:
+    app.guide.buttons[a] = FRect(x: bx, y: by, w: buttonWidths[a], h: buttonH)
+    bx += buttonWidths[a] + GuideButtonGap
+
+proc drawGuideCard(app: App, overlay: Overlay) =
+  overlay.renderer.drawBackdrop(app.guide.bounds, overlay.mesh.pixelSize)
+  var mesh: Mesh
+  mesh.setPixelSize(overlay.mesh.pixelSize)
+  mesh.addPath(roundedRectPath(app.guide.bounds, min(7'f32, app.guide.bounds.h / 2)),
+    1'f32, FColor(r: 1, g: 1, b: 1, a: 0.14))
+  let hover = app.guideHit(overlay)
+  for a in GuideAction:
+    let r = app.guide.buttons[a]
+    let hovered = hover == ord(a)
+    let fill = case a
+      of GuideNext:
+        if hovered: FColor(r: 0.24, g: 0.74, b: 0.42, a: 0.98)
+        else: FColor(r: 0.18, g: 0.62, b: 0.34, a: 0.92)
+      of GuideStuck:
+        if hovered: FColor(r: 0.36, g: 0.37, b: 0.45, a: 0.98)
+        else: FColor(r: 0.25, g: 0.26, b: 0.32, a: 0.94)
+      of GuideStop:
+        if hovered: FColor(r: 0.76, g: 0.24, b: 0.26, a: 0.98)
+        else: FColor(r: 0.32, g: 0.22, b: 0.24, a: 0.94)
+    mesh.addFill(roundedRectPath(r, min(GuideButtonRadius, r.h / 2)), fill)
+  overlay.renderer.draw(mesh)
+  discard overlay.renderer.drawText(overlay.texts, app.guide.wrapped,
+    FPoint(x: app.guide.textX, y: app.guide.bounds.y + GuidePadY),
+    GuideTextSize, TextColor, false, overlay.scale)
+  for a in GuideAction:
+    let r = app.guide.buttons[a]
+    let label = GuideButtonLabels[a]
+    let sz = measureText(label, GuideButtonSize)
+    let pos = FPoint(x: round(r.x + (r.w - sz.x) / 2), y: round(r.y + (r.h - sz.y) / 2))
+    discard overlay.renderer.drawText(overlay.texts, label, pos, GuideButtonSize,
+      FColor(r: 1, g: 1, b: 1, a: 1), false, overlay.scale)
+
+proc clickableRects(app: App, overlay: Overlay): seq[FRect] =
+  if not app.hideToolbar and overlay.toolbar.bounds.w > 0 and overlay.toolbar.bounds.h > 0:
+    result.add(overlay.toolbar.bounds)
+  if app.guide.active and app.guide.overlay == overlay and
+      app.guide.bounds.w > 0 and app.guide.bounds.h > 0:
+    result.add(app.guide.bounds)
+
+proc render(app: var App, overlay: Overlay) =
   ## One frame, not yet presented.
   let renderer = overlay.renderer
   let background = Boards[ord(app.board)]
@@ -462,8 +623,14 @@ proc render(app: App, overlay: Overlay) =
     let prevBounds = overlay.toolbar.bounds
     app.updateToolbar(overlay)
     if app.passthrough and app.movingToolbar == nil and overlay.toolbar.bounds != prevBounds:
-      overlay.setPassthrough(true, overlay.toolbar.bounds)
+      overlay.setPassthrough(true, app.clickableRects(overlay))
     renderer.draw(overlay.toolbar)
+  if app.guide.active and app.guide.overlay == overlay and not app.capturing and textAvailable():
+    let prevGuide = app.guide.bounds
+    app.layoutGuide(overlay)
+    if app.passthrough and app.movingToolbar == nil and app.guide.bounds != prevGuide:
+      overlay.setPassthrough(true, app.clickableRects(overlay))
+    app.drawGuideCard(overlay)
   if app.selecting and not app.capturing:
     app.drawSelection(overlay)
   if app.tour.active and not app.capturing and textAvailable():
@@ -472,9 +639,11 @@ proc render(app: App, overlay: Overlay) =
     let key = if app.board == Whiteboard: "Ctrl+W" else: "Ctrl+B"
     overlay.drawBottomChip(key & "  back to your desktop     Esc  close", 28)
   let overToolbar = toolbarShown and overlay.pointer in overlay.toolbar.bounds
+  let overGuide = app.guide.active and app.guide.overlay == overlay and
+    overlay.pointer in app.guide.bounds
   let laserDragging = app.drawingOn == overlay and app.dragTool == Laser
   if overlay.pointerInside and not overlay.scene.drawing and not laserDragging and
-      not overToolbar and not (app.passthrough or app.capturing):
+      not overToolbar and not overGuide and not (app.passthrough or app.capturing):
     # Preview of what a click or drag makes, at its real size, with a dark halo so it
     # shows on both light and dark content: the pen tip, the eraser, the marker, or a
     # text cursor as tall as a line of text.
@@ -517,7 +686,7 @@ proc render(app: App, overlay: Overlay) =
     overlay.drawHelp()
   overlay.texts.endFrame()
 
-proc redraw(app: App, overlay: Overlay) =
+proc redraw(app: var App, overlay: Overlay) =
   app.render(overlay)
   discard overlay.renderer.renderPresent()
   overlay.dirty = false
@@ -545,9 +714,24 @@ proc setPassthrough(app: var App, on: bool) =
   for overlay in app.overlays:
     if on and not app.hideToolbar:
       app.updateToolbar(overlay)
-    let clickable = if app.hideToolbar: FRect() else: overlay.toolbar.bounds
-    overlay.setPassthrough(on, clickable)
+    if on and app.guide.active and app.guide.overlay == overlay:
+      app.layoutGuide(overlay)
+    overlay.setPassthrough(on, app.clickableRects(overlay))
   app.markAllDirty()
+
+proc finishGuide(app: var App, action: string) =
+  ## Completes the active guide card's deferred D-Bus call and removes the card.
+  if not app.guide.active:
+    return
+  let overlay = app.guide.overlay
+  let inv = app.guide.invocation
+  app.guide = GuideCard()
+  if inv != nil:
+    reply(inv, g_variant_new("(s)", action.cstring))
+  if overlay != nil and overlay in app.overlays:
+    if app.passthrough:
+      overlay.setPassthrough(true, app.clickableRects(overlay))
+    overlay.dirty = true
 
 proc startTyping(app: var App, overlay: Overlay, at: FPoint) =
   ## Text starts where clicked, the first line centred on the pointer.
@@ -878,6 +1062,8 @@ proc syncDisplays(app: var App) =
     app.tooltip = false
   if app.selectOn != nil and app.selectOn notin app.overlays:
     app.selectOn = nil
+  if app.guide.active and app.guide.overlay notin app.overlays:
+    app.finishGuide("stop")
   if app.overlays.len == 0:
     app.passthrough = false
     app.selecting = false
@@ -899,6 +1085,7 @@ proc syncDisplays(app: var App) =
 proc handleEvent(app: var App, event: Event) =
   case event.`type`
   of EVENT_QUIT:
+    app.finishGuide("stop")
     app.running = false
   of EVENT_KEY_DOWN, EVENT_KEY_UP:
     if event.key.key in [SDLK_LSHIFT, SDLK_RSHIFT, SDLK_LCTRL, SDLK_RCTRL]:
@@ -933,6 +1120,12 @@ proc handleEvent(app: var App, event: Event) =
       overlay.pointer = point
       overlay.pointerInside = true
       app.stopTyping(keep = true)   # a click anywhere finishes the text being typed
+      if app.guide.active and app.guide.overlay == overlay and point in app.guide.bounds:
+        if int(button) == BUTTON_LEFT:
+          let hit = app.guideHit(overlay)
+          if hit >= 0:
+            app.finishGuide(GuideActionNames[GuideAction(hit)])
+        return
       let pressed = app.toolbarHit(overlay)
       if pressed >= 0 and overlay.toolbar.buttons[pressed].kind != GripButton:
         if int(button) == BUTTON_LEFT:
@@ -1052,6 +1245,7 @@ proc hideOverlays(app: var App) =
       scene: overlay.scene.stash()))
     overlay.close()
   app.overlays.setLen(0)
+  app.finishGuide("stop")
   app.drawingOn = nil
   app.typingOn = nil
   app.movingToolbar = nil
@@ -1099,9 +1293,11 @@ proc runCommand(app: var App, command: Command) =
       app.setPassthrough(false)
     else: app.showOverlays()
   of CmdHide: app.hideOverlays()
-  of CmdQuit: app.running = false
+  of CmdQuit:
+    app.finishGuide("stop")
+    app.running = false
   of CmdTour: app.startTour()
-  of CmdNone, CmdStatus .. CmdCapture: discard   # D-Bus calls with arguments: answer()
+  of CmdNone, CmdStatus .. CmdGuideStep: discard   # D-Bus calls with arguments: answer()
 
 ############################
 # Drawn by an AI (inkpane-mcp)
@@ -1221,6 +1417,39 @@ proc aiUndo(app: var App): bool =
       overlay.dirty = true
       result = true
 
+proc startGuideStep(app: var App, parameters: GVariant, invocation: pointer) =
+  ## Shows the interactive walkthrough card and defers the D-Bus reply until a button is
+  ## clicked, the overlay closes, a newer GuideStep replaces it, or the timeout expires.
+  var monitor, step, total: int32
+  var rawText: cstring
+  g_variant_get(parameters, "(i&sii)", addr monitor, addr rawText, addr step, addr total)
+  let body = ($rawText).replace("\r", "").strip()
+  if body.len == 0:
+    raise newException(ValueError, "Guide step text must not be empty.")
+  if app.textMissing:
+    raise newException(ValueError, "Guide cards need SDL3_ttf, which is not installed.")
+  if monitor notin 0'i32 ..< int32(monitors().len):
+    raise newException(ValueError, "No monitor " & $monitor)
+  app.openForAi()
+  if int(monitor) >= app.overlays.len:
+    raise newException(ValueError, "No overlay on monitor " & $monitor)
+  if app.guide.active:
+    app.finishGuide("replaced")
+  let overlay = app.overlays[int(monitor)]
+  app.guide = GuideCard(
+    active: true,
+    invocation: invocation,
+    overlay: overlay,
+    text: body,
+    step: int(step),
+    total: int(total),
+    deadline: getTicks() + GuideTimeoutMs
+  )
+  app.layoutGuide(overlay)
+  if app.passthrough:
+    overlay.setPassthrough(true, app.clickableRects(overlay))
+  overlay.dirty = true
+
 proc answer(app: var App, command: Command, parameters: GVariant): GVariant =
   ## Runs a call to our D-Bus service; the result is its reply.
   case command
@@ -1304,6 +1533,8 @@ proc answer(app: var App, command: Command, parameters: GVariant): GVariant =
       app.aiShotNoticeUntil = getTicks() + AiShotNoticeMs
       app.markAllDirty()
     result = g_variant_new("(s)", path.cstring)
+  of CmdGuideStep:
+    discard   # deferred reply: handled by startGuideStep() in collectCommands()
 
 ############################
 # Background Services
@@ -1312,7 +1543,7 @@ proc answer(app: var App, command: Command, parameters: GVariant): GVariant =
 proc serviceMethod(methodName: string, parameters: GVariant, invocation: pointer) =
   # Queued and answered from the main loop (collectCommands), which for Capture can take
   # a while.
-  for command in CmdToggle .. CmdCapture:
+  for command in CmdToggle .. CmdGuideStep:
     if methodName == $command:
       pendingCalls.add(Call(command: command, parameters: g_variant_ref(parameters),
         invocation: invocation))
@@ -1418,7 +1649,10 @@ proc collectCommands(app: var App) =
   pendingCalls.setLen(0)
   for call in calls:
     try:
-      reply(call.invocation, app.answer(call.command, call.parameters))
+      if call.command == CmdGuideStep:
+        app.startGuideStep(call.parameters, call.invocation)
+      else:
+        reply(call.invocation, app.answer(call.command, call.parameters))
     except CatchableError:
       g_dbus_method_invocation_return_dbus_error(call.invocation,
         "org.vyrnexis.Inkpane.Error.Failed", getCurrentExceptionMsg().cstring)
@@ -1499,7 +1733,9 @@ proc run(): int =
     toolbarPlace: loadToolbarPlace(), spotlightRadius: DefaultSpotlightRadius, running: true)
   exportObject(ServicePath, ServiceXml, ServiceInterface, serviceMethod)
   startTray(ServiceName, DefaultShortcutHint)
-  defer: app.hideOverlays()
+  defer:
+    app.finishGuide("stop")
+    app.hideOverlays()
 
   # Before any overlay: the first time, the desktop asks the user to confirm the shortcut,
   # and a full-screen overlay would cover that dialog while this waits for the answer.
@@ -1530,6 +1766,8 @@ proc run(): int =
     if app.aiShotNoticeUntil > 0 and getTicks() >= app.aiShotNoticeUntil:
       app.aiShotNoticeUntil = 0
       app.markAllDirty()
+    if app.guide.active and getTicks() >= app.guide.deadline:
+      app.finishGuide("timeout")
     if app.tour.active and app.tour.update(app.tourView):
       app.markAllDirty()
     app.updateTooltip()
