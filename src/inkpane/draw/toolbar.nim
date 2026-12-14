@@ -23,9 +23,10 @@ const
     ToolKey(tool: Ellipse, digit: 4, letter: 'O'), ToolKey(tool: Arrow, digit: 5, letter: 'A'),
     ToolKey(tool: Line, digit: 6, letter: 'L'), ToolKey(tool: Pen, digit: 7, letter: 'P'),
     ToolKey(tool: Text, digit: 8, letter: 'T'), ToolKey(tool: Highlighter, digit: 9, letter: 'H'),
-    ToolKey(tool: Marker, digit: -1, letter: 'N'), ToolKey(tool: Eraser, digit: 0, letter: 'E')]
+    ToolKey(tool: Marker, digit: -1, letter: 'N'), ToolKey(tool: Laser, digit: -1, letter: 'K'),
+    ToolKey(tool: Eraser, digit: 0, letter: 'E')]
   ToolNames: array[Tool, string] = ["Pen", "Line", "Arrow", "Highlighter", "Rectangle",
-    "Diamond", "Ellipse", "Text", "Step marker", "Eraser"]
+    "Diamond", "Ellipse", "Text", "Step marker", "Laser pointer", "Eraser"]
 
   ButtonSize = 36'f32
   GripWidth = 16'f32
@@ -216,6 +217,14 @@ proc addIcon(mesh: var Mesh, tool: Tool, c: FPoint) =
   of Marker:
     mesh.lines(c, ring(0.9))
     mesh.lines(c, [(-0.22'f32, -0.3'f32), (0.05, -0.48), (0.05, 0.48)])
+  of Laser:
+    mesh.lines(c, [(-0.85'f32, 0.85'f32), (-0.05, 0.05)])
+    mesh.addDisc(FPoint(x: c.x + 0.35 * IconScale, y: c.y - 0.35 * IconScale), 2.2, IconColor)
+    mesh.lines(c, [(0.35'f32, -0.72'f32), (0.35, -0.95)])
+    mesh.lines(c, [(0.72'f32, -0.35'f32), (0.95, -0.35)])
+    mesh.lines(c, [(0.62'f32, -0.62'f32), (0.82, -0.82)])
+    mesh.lines(c, [(0.08'f32, -0.62'f32), (-0.08, -0.78)])
+    mesh.lines(c, [(0.62'f32, -0.08'f32), (0.78, 0.08)])
   of Eraser:
     mesh.lines(c, [(-0.85'f32, 0.2'f32), (0.0, -0.65), (0.65, 0.0), (-0.2, 0.85), (-0.85, 0.2)])
     mesh.lines(c, [(-0.45'f32, -0.25'f32), (0.25, 0.45)])
@@ -233,6 +242,7 @@ proc addLetter(mesh: var Mesh, letter: char, topLeft: FPoint) =
     of 'E': @[@[(1'f32, 0'f32), (0, 0), (0, 2), (1, 2)], @[(0'f32, 1'f32), (0.75, 1)]]
     of 'F': @[@[(1'f32, 0'f32), (0, 0), (0, 2)], @[(0'f32, 1'f32), (0.75, 1)]]
     of 'H': @[@[(0'f32, 0'f32), (0, 2)], @[(1'f32, 0'f32), (1, 2)], @[(0'f32, 1'f32), (1, 1)]]
+    of 'K': @[@[(0'f32, 0'f32), (0, 2)], @[(1'f32, 0'f32), (0, 1), (1, 2)]]
     of 'L': @[@[(0'f32, 0'f32), (0, 2), (1, 2)]]
     of 'N': @[@[(0'f32, 2'f32), (0, 0), (1, 2), (1, 0)]]
     of 'O': @[@[(0'f32, 0'f32), (1, 0), (1, 2), (0, 2), (0, 0)]]

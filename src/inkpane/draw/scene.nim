@@ -17,10 +17,10 @@ const
 
 type
   Tool* = enum
-    Pen, Line, Arrow, Highlighter, Rectangle, Diamond, Ellipse, Text, Marker, Eraser
+    Pen, Line, Arrow, Highlighter, Rectangle, Diamond, Ellipse, Text, Marker, Laser, Eraser
 
   Item* = object
-    kind*: Tool           # never Eraser
+    kind*: Tool           # never Eraser or Laser
     color*: FColor
     width*: float32
     points*: seq[FPoint]  # pen: the path; shapes: [start, end] of the drag
@@ -105,7 +105,7 @@ proc outline*(item: Item): seq[seq[FPoint]] =
   let a = item.points[0]
   let b = item.points[^1]
   case item.kind
-  of Pen, Eraser, Line, Highlighter:
+  of Pen, Eraser, Laser, Line, Highlighter:
     result = @[@[a, b]]
   of Text, Marker:   # the box, for the eraser
     result = @[@[a, FPoint(x: b.x, y: a.y), b, FPoint(x: a.x, y: b.y), a]]

@@ -30,6 +30,7 @@ const
   HelpKeys = [
     ("2–0 or R D O A L P T H E", "Tools, as in the toolbar"),
     ("N", "Step marker: numbered circle"),
+    ("K", "Laser pointer (fades out)"),
     ("1 / V", "Click-through: apps get mouse and keys"),
     ("Meta+Z", "Back to drawing, or close"),
     ("Shift+1–8", "Colour"),
@@ -106,6 +107,8 @@ const
   ToggleShortcutId = "toggle-drawing"
   DefaultShortcutHint = "Meta+Z"
   DrawingWaitMs = 50'i32   # while drawing, how often D-Bus (tray, shortcut) is serviced
+  LaserWaitMs = 16'i32     # ~60 fps while a laser trail is fading out
+  LaserFadeMs = 900'u64
 
 type
   Command = enum            # values are the D-Bus method names of our service
@@ -370,6 +373,47 @@ proc drawSelection(app: App, overlay: Overlay) =
   if textAvailable() and app.selectOn != overlay:
     overlay.drawBottomChip("Drag an area     Click  whole screen     Esc  cancel", 72)
 
+proc drawLaser(app: App, overlay: Overlay, background: FColor) =
+  ## Ephemeral glowing trail that tapers and fades over LaserFadeMs.
+  if overlay.laserTrail.len == 0:
+    return
+  let now = getTicks()
+  let baseColor = app.color.onBackground(background)
+  let baseRadius = max(app.width * 0.65'f32, 3'f32)
+  var mesh: Mesh
+  mesh.setPixelSize(overlay.mesh.pixelSize)
+  var i = 0
+  while i < overlay.laserTrail.len:
+    var j = i + 1
+    while j < overlay.laserTrail.len and not overlay.laserTrail[j].start:
+      inc j
+    var pts: seq[FPoint]
+    var glowRadii, coreRadii: seq[float32]
+    var glowColors, coreColors: seq[FColor]
+    for k in i ..< j:
+      let entry = overlay.laserTrail[k]
+      let age = if now > entry.at: float32(now - entry.at) else: 0'f32
+      let life = clamp(1'f32 - age / float32(LaserFadeMs), 0'f32, 1'f32)
+      if life <= 0'f32:
+        continue
+      let r = baseRadius * (0.35'f32 + 0.65'f32 * life)
+      pts.add(entry.point)
+      glowRadii.add(r * 2.2'f32)
+      coreRadii.add(r)
+      glowColors.add(FColor(r: baseColor.r, g: baseColor.g, b: baseColor.b, a: 0.28'f32 * life))
+      coreColors.add(FColor(
+        r: min(baseColor.r + 0.35'f32, 1'f32),
+        g: min(baseColor.g + 0.35'f32, 1'f32),
+        b: min(baseColor.b + 0.35'f32, 1'f32),
+        a: 0.95'f32 * life))
+    if pts.len > 0:
+      mesh.addTaperedPath(pts, glowRadii, glowColors)
+      mesh.addTaperedPath(pts, coreRadii, coreColors)
+      if pts.len > 1:
+        mesh.addDisc(pts[^1], coreRadii[^1] * 1.15'f32, coreColors[^1])
+    i = j
+  overlay.renderer.draw(mesh)
+
 proc render(app: App, overlay: Overlay) =
   ## One frame, not yet presented.
   let renderer = overlay.renderer
@@ -381,6 +425,8 @@ proc render(app: App, overlay: Overlay) =
   renderer.draw(overlay.mesh)
   renderer.drawActiveShape(overlay.mesh, overlay.scene)
   overlay.drawTexts(background)
+  if not app.capturing and overlay.laserTrail.len > 0:
+    app.drawLaser(overlay, background)
   # While capturing, only the drawing: none of Inkpane's own UI ends up in the screenshot.
   let toolbarShown = not (app.hideToolbar or app.capturing) and not app.toolbarInTheWay(overlay)
   if toolbarShown:
@@ -397,8 +443,9 @@ proc render(app: App, overlay: Overlay) =
     let key = if app.board == Whiteboard: "Ctrl+W" else: "Ctrl+B"
     overlay.drawBottomChip(key & "  back to your desktop     Esc  close", 28)
   let overToolbar = toolbarShown and overlay.pointer in overlay.toolbar.bounds
-  if overlay.pointerInside and not overlay.scene.drawing and not overToolbar and
-      not (app.passthrough or app.capturing):
+  let laserDragging = app.drawingOn == overlay and app.dragTool == Laser
+  if overlay.pointerInside and not overlay.scene.drawing and not laserDragging and
+      not overToolbar and not (app.passthrough or app.capturing):
     # Preview of what a click or drag makes, at its real size, with a dark halo so it
     # shows on both light and dark content: the pen tip, the eraser, the marker, or a
     # text cursor as tall as a line of text.
@@ -449,6 +496,14 @@ proc follow(app: var App, overlay: Overlay, point: FPoint) =
   if app.dragTool == Eraser:
     discard overlay.scene.eraseAlong(app.erasedTo, point)
     app.erasedTo = point
+  elif app.dragTool == Laser:
+    let now = getTicks()
+    if overlay.laserTrail.len == 0:
+      overlay.laserTrail.add(LaserPoint(point: point, at: now, start: true))
+    else:
+      let last = overlay.laserTrail[^1].point
+      if length(point.x - last.x, point.y - last.y) >= 1.5'f32:
+        overlay.laserTrail.add(LaserPoint(point: point, at: now, start: false))
   else:
     discard overlay.scene.moveTo(point, (mods and KMOD_SHIFT) != 0, (mods and KMOD_CTRL) != 0)
   overlay.dirty = true
@@ -665,7 +720,10 @@ proc handleKey(app: var App, event: KeyboardEvent) =
   case event.key
   of SDLK_ESCAPE:
     if app.drawingOn != nil:   # drop the shape being dragged, keep drawing
-      app.drawingOn.scene.cancel()
+      if app.dragTool == Laser:
+        app.drawingOn.laserTrail.setLen(0)
+      else:
+        app.drawingOn.scene.cancel()
       app.drawingOn.dirty = true
       app.drawingOn = nil
     elif app.selecting:
@@ -693,6 +751,7 @@ proc handleKey(app: var App, event: KeyboardEvent) =
     if not ctrl:   # Ctrl+C is copy by habit, never a clear
       for overlay in app.overlays:
         overlay.scene.clear()
+        overlay.laserTrail.setLen(0)
       app.drawingOn = nil
       app.markAllDirty()
   of SDLK_Z:
@@ -790,6 +849,8 @@ proc handleEvent(app: var App, event: Event) =
       if app.dragTool == Eraser:
         discard overlay.scene.eraseAt(point)
         app.erasedTo = point
+      elif app.dragTool == Laser:
+        overlay.laserTrail.add(LaserPoint(point: point, at: getTicks(), start: true))
       else:
         overlay.scene.begin(app.tool, point, app.color, app.width, app.fill)
       app.drawingOn = overlay
@@ -807,9 +868,16 @@ proc handleEvent(app: var App, event: Event) =
       app.finishSelecting()
       return
     if app.drawingOn != nil and event.button.button == app.dragButton:
-      let mods = getModState()
-      app.drawingOn.scene.finish(FPoint(x: event.button.x, y: event.button.y),
-        (mods and KMOD_SHIFT) != 0, (mods and KMOD_CTRL) != 0)
+      if app.dragTool == Laser:
+        let point = FPoint(x: event.button.x, y: event.button.y)
+        if app.drawingOn.laserTrail.len > 0:
+          let last = app.drawingOn.laserTrail[^1].point
+          if length(point.x - last.x, point.y - last.y) >= 0.5'f32:
+            app.drawingOn.laserTrail.add(LaserPoint(point: point, at: getTicks(), start: false))
+      elif app.dragTool != Eraser:
+        let mods = getModState()
+        app.drawingOn.scene.finish(FPoint(x: event.button.x, y: event.button.y),
+          (mods and KMOD_SHIFT) != 0, (mods and KMOD_CTRL) != 0)
       app.drawingOn.dirty = true
       app.drawingOn = nil
   of EVENT_MOUSE_WHEEL:
@@ -864,6 +932,7 @@ proc hideOverlays(app: var App) =
   app.tour.active = app.tour.keepsOnClose
   app.closed.setLen(0)
   for overlay in app.overlays:
+    overlay.laserTrail.setLen(0)
     app.closed.add(ClosedDrawing(width: overlay.width, height: overlay.height,
       scene: overlay.scene.stash()))
     overlay.close()
@@ -971,6 +1040,8 @@ proc aiShape(app: var App, shape: GVariant, monitorCount: int): AiShape =
   let tool = toolNamed($kind)
   if tool == Eraser:
     raise newException(ValueError, "The AI can't erase; use Clear or UndoAi.")
+  if tool == Laser:
+    raise newException(ValueError, "The AI can't use the laser pointer.")
   let (fits, needs) = case tool
     of Marker: (path.len == 1, "1 point")
     of Text: (path.len in 1 .. 2, "1 point (top-left), or 2 to centre it in their box")
@@ -1147,6 +1218,36 @@ proc bindToggleShortcut(app: var App) =
       notifyError("Global shortcut unavailable (" & getCurrentExceptionMsg() &
         "). Bind `inkpane --toggle` to a key in your compositor, or use the tray icon.")
 
+proc hasActiveLaser(app: App): bool =
+  for overlay in app.overlays:
+    if overlay.laserTrail.len > 0:
+      return true
+
+proc updateLasers(app: var App) =
+  ## Drops expired laser points and marks active trails dirty so the fade animates.
+  let now = getTicks()
+  for overlay in app.overlays:
+    if app.drawingOn == overlay and app.dragTool == Laser:
+      if overlay.laserTrail.len == 0:
+        overlay.laserTrail.add(LaserPoint(point: overlay.pointer, at: now, start: true))
+      elif overlay.laserTrail[^1].point == overlay.pointer:
+        overlay.laserTrail[^1].at = now
+    if overlay.laserTrail.len == 0:
+      continue
+    var first = 0
+    while first < overlay.laserTrail.len:
+      let entry = overlay.laserTrail[first]
+      if now >= entry.at and now - entry.at >= LaserFadeMs:
+        inc first
+      else:
+        break
+    if first >= overlay.laserTrail.len:
+      overlay.laserTrail.setLen(0)
+    elif first > 0:
+      overlay.laserTrail.delete(0 ..< first)
+      overlay.laserTrail[0].start = true
+    overlay.dirty = true
+
 proc updateCursor(app: var App) =
   ## A move cursor over the toolbar's grip and while the toolbar is dragged.
   let grip = app.movingToolbar != nil or (app.hoverOn != nil and app.hoverButton >= 0 and
@@ -1296,13 +1397,15 @@ proc run(): int =
   var event: Event
   while app.running:
     if app.drawing:
-      if waitEventTimeout(event, DrawingWaitMs):
+      let waitMs = if app.hasActiveLaser(): LaserWaitMs else: DrawingWaitMs
+      if waitEventTimeout(event, waitMs):
         app.handleEvent(event)
     else:
       dbus.wait()
     while pollEvent(event):
       app.handleEvent(event)
     app.collectCommands()
+    app.updateLasers()
     if app.tour.active and app.tour.update(app.tourView):
       app.markAllDirty()
     app.updateTooltip()

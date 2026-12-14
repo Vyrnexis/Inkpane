@@ -143,6 +143,64 @@ proc addPath*(mesh: var Mesh, path: openArray[FPoint], width: float32, color: FC
   if path.len > 1:
     mesh.addDisc(path[^1], radius, color)  # end cap
 
+proc addTaperedPath*(mesh: var Mesh, points: openArray[FPoint], radii: openArray[float32],
+    colors: openArray[FColor]) =
+  ## Continuous ribbon with per-point radius and colour/alpha (used by the laser trail),
+  ## so translucent points fade smoothly without overlapping at joints.
+  if points.len == 0:
+    return
+  if points.len == 1:
+    mesh.addDisc(points[0], radii[0], colors[0])
+    return
+  let half = mesh.fringe / 2
+  let base = cint(mesh.vertices.len)
+  var lastDir = FPoint(x: 1, y: 0)
+  for i in 0 .. points.high:
+    var dx, dy: float32
+    if i == 0:
+      dx = points[1].x - points[0].x
+      dy = points[1].y - points[0].y
+    elif i == points.high:
+      dx = points[i].x - points[i - 1].x
+      dy = points[i].y - points[i - 1].y
+    else:
+      let ax = points[i].x - points[i - 1].x
+      let ay = points[i].y - points[i - 1].y
+      let al = length(ax, ay)
+      let bx = points[i + 1].x - points[i].x
+      let by = points[i + 1].y - points[i].y
+      let bl = length(bx, by)
+      if al > 0.001 and bl > 0.001:
+        dx = ax / al + bx / bl
+        dy = ay / al + by / bl
+        if length(dx, dy) < 0.001:   # sharp reversal: follow outgoing segment
+          dx = bx
+          dy = by
+      elif bl > 0.001:
+        dx = bx
+        dy = by
+      else:
+        dx = ax
+        dy = ay
+    let span = length(dx, dy)
+    if span > 0.001:
+      lastDir = FPoint(x: dx / span, y: dy / span)
+    let nx = -lastDir.y
+    let ny = lastDir.x
+    let r = radii[i]
+    let c = colors[i]
+    let edge = transparent(c)
+    let p = points[i]
+    for (offset, col) in [(r + half, edge), (max(r - half, 0'f32), c),
+                          (-max(r - half, 0'f32), c), (-r - half, edge)]:
+      mesh.vertices.add(Vertex(position: FPoint(x: p.x + nx * offset, y: p.y + ny * offset),
+        color: col))
+  for i in 0 ..< points.high:
+    for strip in 0 .. 2:
+      let a = base + cint(i * 4 + strip)
+      let b = base + cint((i + 1) * 4 + strip)
+      mesh.indices.add([a, b, a + 1, b, b + 1, a + 1])
+
 proc addFill*(mesh: var Mesh, path: openArray[FPoint], color: FColor) =
   ## Fan from the centre: every fillable shape is convex. The outline is closed, so the
   ## last point repeats the first and closes the fan.

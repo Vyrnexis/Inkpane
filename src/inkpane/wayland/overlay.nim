@@ -11,6 +11,11 @@ import ../draw/[render, scene, text, toolbar]
 const LayerNamespace = "inkpane"
 
 type
+  LaserPoint* = object
+    point*: FPoint
+    at*: uint64
+    start*: bool
+
   Overlay* = ref object
     window*: Window
     renderer*: Renderer
@@ -22,6 +27,7 @@ type
     mesh*: Mesh           # triangles of `scene`, kept between frames
     toolbar*: Toolbar
     texts*: TextCache     # rendered text, freed when no longer drawn
+    laserTrail*: seq[LaserPoint]
     pointer*: FPoint
     pointerInside*: bool
     dirty*: bool
