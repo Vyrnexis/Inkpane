@@ -755,6 +755,8 @@ proc handleEvent(app: var App, event: Event) =
     let button = event.button.button
     if overlay != nil and app.drawingOn == nil and int(button) in [BUTTON_LEFT, BUTTON_RIGHT]:
       let point = FPoint(x: event.button.x, y: event.button.y)
+      overlay.pointer = point
+      overlay.pointerInside = true
       app.stopTyping(keep = true)   # a click anywhere finishes the text being typed
       let pressed = app.toolbarHit(overlay)
       if pressed >= 0 and overlay.toolbar.buttons[pressed].kind != GripButton:
