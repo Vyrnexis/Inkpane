@@ -10,7 +10,10 @@ import sdl3
 # Text is rendered once into a texture at the monitor's real pixel size and kept while
 # it is on screen; textures not drawn in a frame are freed at the end of it.
 
-const LibraryNames = ["libSDL3_ttf.so.0", "libSDL3_ttf.so"]
+const
+  LibraryNames = ["libSDL3_ttf.so.0", "libSDL3_ttf.so"]
+  MinFontPixels = 4
+  MaxFontPixels = 512
 
 type
   TtfFont = pointer
@@ -81,7 +84,10 @@ proc fontAt(pixels: int): TtfFont =
       fonts[pixels] = result
 
 proc pixelsFor(size: float32): int =
-  max(int(round(size)), 4)
+  case classify(size)
+  of fcNan, fcNegInf: MinFontPixels
+  of fcInf: MaxFontPixels
+  else: int(round(clamp(size, float32(MinFontPixels), float32(MaxFontPixels))))
 
 proc measureText*(text: string, size: float32): FPoint =
   ## Size of `text` (several lines when it contains newlines) in logical px.

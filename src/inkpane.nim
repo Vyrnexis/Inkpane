@@ -19,6 +19,7 @@ import inkpane/wayland/overlay
 const
   MinWidth = 1'f32
   MaxWidth = 64'f32
+  MaxAiWidth = 500'f32
   WidthStep = 2'f32
   ToolbarClearance = 24'f32   # a drag this close to the toolbar hides it
   TooltipDelayMs = 600'u64
@@ -939,6 +940,9 @@ type AiShape = object   # one shape from Draw or DrawMany, checked and ready to 
   text: string
   number: int   # step markers: 0 picks the next number
 
+proc finite(value: SomeFloat): bool =
+  classify(value) notin {fcNan, fcInf, fcNegInf}
+
 proc aiShape(app: var App, shape: GVariant, monitorCount: int): AiShape =
   ## Reads and checks one (isa(dd)sdbs) without changing anything, so a list of shapes
   ## is refused as a whole before any of it is drawn.
@@ -949,14 +953,20 @@ proc aiShape(app: var App, shape: GVariant, monitorCount: int): AiShape =
   var filled: cint
   g_variant_get(shape, "(i&s@a(dd)&sdb&s)", addr monitor, addr kind, addr points,
     addr color, addr width, addr filled, addr text)
+  defer: g_variant_unref(points)
+  if not finite(width) or width < 0 or width > float64(MaxAiWidth):
+    raise newException(ValueError, "Width must be between 0 and " & $int(MaxAiWidth) & ".")
   var path: seq[FPoint]
   for i in 0 ..< int(g_variant_n_children(points)):
     let point = g_variant_get_child_value(points, csize_t(i))
     var x, y: cdouble
     g_variant_get(point, "(dd)", addr x, addr y)
     g_variant_unref(point)
-    path.add(FPoint(x: float32(x), y: float32(y)))
-  g_variant_unref(points)
+    let fx = float32(x)
+    let fy = float32(y)
+    if not finite(fx) or not finite(fy):
+      raise newException(ValueError, "Point coordinates must be finite numbers.")
+    path.add(FPoint(x: fx, y: fy))
 
   let tool = toolNamed($kind)
   if tool == Eraser:
