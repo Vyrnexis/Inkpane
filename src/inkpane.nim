@@ -146,6 +146,7 @@ type
     board: Board
     closed: seq[ClosedDrawing]   # each monitor's last drawing, until the next session
     boardHint: bool      # the AI put the board up: say how to get back to the desktop
+    boardTookInput: bool # SetBoard left click-through for the board; restore it on "none"
     drawingOn: Overlay   # overlay that owns the drag in progress (drawing or erasing)
     dragTool: Tool       # tool of that drag: the eraser for a right drag
     dragButton: uint8
@@ -595,10 +596,12 @@ proc press(app: var App, button: Button) =
     return   # dragged, not pressed
   of PassButton:
     app.startSelecting(false)
+    app.boardTookInput = false
     app.setPassthrough(not app.passthrough)
     return
   else:
     if app.passthrough:
+      app.boardTookInput = false
       app.setPassthrough(false)
   case button.kind
   of GripButton, PassButton: discard
@@ -650,6 +653,7 @@ proc handleKey(app: var App, event: KeyboardEvent) =
   if not (ctrl or shift) and app.drawingOn == nil:
     if event.scancode == SCANCODE_1 or event.key == SDLK_V:
       app.startSelecting(false)
+      app.boardTookInput = false
       app.setPassthrough(true)
       return
     for key in ToolOrder:
@@ -703,6 +707,7 @@ proc handleKey(app: var App, event: KeyboardEvent) =
       let board = if event.key == SDLK_W: Whiteboard else: Blackboard
       app.board = if app.board == board: Transparent else: board
       app.boardHint = false
+      app.boardTookInput = false
       app.markAllDirty()
   of SDLK_Y:
     if ctrl and target != nil:
@@ -869,6 +874,7 @@ proc hideOverlays(app: var App) =
   app.passthrough = false
   app.board = Transparent   # the next session starts over the desktop again
   app.boardHint = false
+  app.boardTookInput = false
   app.selecting = false
   app.selectOn = nil
   setTrayDrawing(false)
@@ -884,6 +890,7 @@ proc startTour(app: var App) =
     app.setPassthrough(false)
   app.board = Whiteboard
   app.boardHint = false
+  app.boardTookInput = false
   app.help = false
   app.tour.begin(app.tourView)
   app.markAllDirty()
@@ -891,11 +898,16 @@ proc startTour(app: var App) =
 proc runCommand(app: var App, command: Command) =
   case command
   of CmdToggle:
-    if app.passthrough: app.setPassthrough(false)
+    if app.passthrough:
+      app.boardTookInput = false
+      app.setPassthrough(false)
     elif app.drawing: app.hideOverlays()
     else: app.showOverlays()
   of CmdShow:
-    if app.passthrough: app.setPassthrough(false) else: app.showOverlays()
+    if app.passthrough:
+      app.boardTookInput = false
+      app.setPassthrough(false)
+    else: app.showOverlays()
   of CmdHide: app.hideOverlays()
   of CmdQuit: app.running = false
   of CmdTour: app.startTour()
@@ -1066,8 +1078,14 @@ proc answer(app: var App, command: Command, parameters: GVariant): GVariant =
     # A board hides the screen, so click-through has nothing to offer: the keyboard
     # comes to Inkpane, where Ctrl+W / Ctrl+B and Esc work, and a hint says so.
     app.boardHint = board != Transparent
-    if app.boardHint and app.passthrough:
-      app.setPassthrough(false)
+    if app.boardHint:
+      if app.passthrough:
+        app.setPassthrough(false)
+        app.boardTookInput = true
+    elif app.boardTookInput:
+      app.boardTookInput = false
+      if not app.passthrough:
+        app.setPassthrough(true)
     app.markAllDirty()
   of CmdCapture:
     var monitor, x, y, w, h, width, height: int32
