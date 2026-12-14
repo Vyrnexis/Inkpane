@@ -661,12 +661,18 @@ proc pasteText(s, keys: string): bool =
   if findExe("wl-copy").len == 0 or findExe("wl-paste").len == 0:
     return false
   let (savedCode, saved) = run(["wl-paste", "--no-newline", "--type", "text/plain"], output = true)
+  let (typesCode, types) = run(["wl-paste", "--list-types"], output = true)
+  # Only an empty clipboard is cleared again; non-text content cannot be restored.
+  let wasEmpty = typesCode != 0 or types.strip.len == 0
   if not wlCopy(s):
     return false
-  sleep(80)
-  pressCodes(keys.split('+').mapIt(evdevCode(it.strip)))
-  sleep(300)   # let the app read the clipboard before it changes back
-  discard (if savedCode == 0: wlCopy(saved) else: wlCopy("", clear = true))
+  try:
+    sleep(80)
+    pressCodes(keys.split('+').mapIt(evdevCode(it.strip)))
+    sleep(300)   # let the app read the clipboard before it changes back
+  finally:
+    if savedCode == 0: discard wlCopy(saved)
+    elif wasEmpty: discard wlCopy("", clear = true)
   true
 
 proc typeText(args: JsonNode): JsonNode =
