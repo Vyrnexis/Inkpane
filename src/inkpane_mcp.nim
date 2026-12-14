@@ -619,13 +619,13 @@ proc pointAt(args: JsonNode): (int, CastStream, float, float) =
   (index, stream, x * sx, y * sy)
 
 proc clickTool(args: JsonNode): JsonNode =
-  let (index, stream, x, y) = pointAt(args)
   let which = text(args, "button", "left")
   var code = 0'i32
   for (name, c) in ButtonCodes:
     if name == which: code = c
   if code == 0:
     raise newException(ToolError, "button must be left, right or middle")
+  let (index, stream, x, y) = pointAt(args)
   session.moveTo(stream, x, y)
   for _ in 1 .. (if flag(args, "double"): 2 else: 1):
     session.button(code, true)
@@ -634,10 +634,10 @@ proc clickTool(args: JsonNode): JsonNode =
     $int(number(args, "y", 0)) & " on monitor " & $index & ". Take a screenshot to see what it did.")
 
 proc scrollTool(args: JsonNode): JsonNode =
-  let (_, stream, x, y) = pointAt(args)
   let steps = int(number(args, "amount", 0))
   if steps == 0 or abs(steps) > 30:
     raise newException(ToolError, "amount must be -30 .. 30 notches, not 0")
+  let (_, stream, x, y) = pointAt(args)
   session.moveTo(stream, x, y)
   session.scroll(steps)
   reply("Scrolled " & $steps & " notches.")
