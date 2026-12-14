@@ -201,6 +201,45 @@ proc addTaperedPath*(mesh: var Mesh, points: openArray[FPoint], radii: openArray
       let b = base + cint((i + 1) * 4 + strip)
       mesh.indices.add([a, b, a + 1, b, b + 1, a + 1])
 
+proc addSpotlight*(mesh: var Mesh, width, height: float32, center: FPoint,
+    radius, feather: float32, color: FColor, cutout: bool) =
+  ## Dims the monitor with `color`, leaving a soft-edged circular cutout around `center`
+  ## when `cutout` is true. Built as two concentric rings (feather + outer cover) so no
+  ## translucent triangles overlap.
+  if not cutout:
+    let base = cint(mesh.vertices.len)
+    mesh.vertices.add([
+      Vertex(position: FPoint(x: 0, y: 0), color: color),
+      Vertex(position: FPoint(x: width, y: 0), color: color),
+      Vertex(position: FPoint(x: width, y: height), color: color),
+      Vertex(position: FPoint(x: 0, y: height), color: color)
+    ])
+    mesh.indices.add([base, base + 1, base + 2, base, base + 2, base + 3])
+    return
+  let segments = clamp(int(radius * 0.5), 48, 96)
+  let soft = min(feather, radius)
+  let inner = max(radius - soft / 2, 0'f32)
+  let outer = radius + soft / 2
+  let maxCorner = max(
+    max(length(center.x, center.y), length(width - center.x, center.y)),
+    max(length(center.x, height - center.y), length(width - center.x, height - center.y)))
+  let far = max(maxCorner * 1.1'f32, outer + 16'f32)
+  let clear = transparent(color)
+  let base = cint(mesh.vertices.len)
+  for i in 0 ..< segments:
+    let theta = float32(i) / float32(segments) * 2 * PI
+    let (dx, dy) = (cos(theta), sin(theta))
+    mesh.vertices.add(Vertex(position: FPoint(x: center.x + dx * inner, y: center.y + dy * inner), color: clear))
+    mesh.vertices.add(Vertex(position: FPoint(x: center.x + dx * outer, y: center.y + dy * outer), color: color))
+    mesh.vertices.add(Vertex(position: FPoint(x: center.x + dx * far, y: center.y + dy * far), color: color))
+  for i in 0 ..< segments:
+    let a = base + cint(i * 3)
+    let b = base + cint(((i + 1) mod segments) * 3)
+    mesh.indices.add([
+      a, a + 1, b, a + 1, b + 1, b,
+      a + 1, a + 2, b + 1, a + 2, b + 2, b + 1
+    ])
+
 proc addFill*(mesh: var Mesh, path: openArray[FPoint], color: FColor) =
   ## Fan from the centre: every fillable shape is convex. The outline is closed, so the
   ## last point repeats the first and closes the fan.

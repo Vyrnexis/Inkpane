@@ -21,6 +21,12 @@ const
   MaxWidth = 64'f32
   MaxAiWidth = 500'f32
   WidthStep = 2'f32
+  DefaultSpotlightRadius = 140'f32
+  MinSpotlightRadius = 40'f32
+  MaxSpotlightRadius = 600'f32
+  SpotlightStep = 20'f32
+  SpotlightFeather = 28'f32
+  SpotlightDim = FColor(r: 0, g: 0, b: 0, a: 0.65)
   ToolbarClearance = 24'f32   # a drag this close to the toolbar hides it
   TooltipDelayMs = 600'u64
   TooltipSize = 14'f32
@@ -31,6 +37,7 @@ const
     ("2–0 or R D O A L P T H E", "Tools, as in the toolbar"),
     ("N", "Step marker: numbered circle"),
     ("K", "Laser pointer (fades out)"),
+    ("S", "Spotlight (wheel or - + resizes)"),
     ("1 / V", "Click-through: apps get mouse and keys"),
     ("Meta+Z", "Back to drawing, or close"),
     ("Shift+1–8", "Colour"),
@@ -165,6 +172,8 @@ type
     selecting: bool      # Ctrl+S: the next drag or click picks what to capture
     selectOn: Overlay    # overlay of that drag
     selectFrom, selectTo: FPoint
+    spotlight: bool      # S: dim everything except a circular cutout around the pointer
+    spotlightRadius: float32
     capturing: bool      # a clean frame for a screenshot: none of Inkpane's own UI
     aiGroups: int        # Draw and DrawMany calls so far: each one's items share a group
     tour: Tour
@@ -427,6 +436,12 @@ proc render(app: App, overlay: Overlay) =
   overlay.drawTexts(background)
   if not app.capturing and overlay.laserTrail.len > 0:
     app.drawLaser(overlay, background)
+  if app.spotlight and not app.capturing:
+    var mask: Mesh
+    mask.setPixelSize(overlay.mesh.pixelSize)
+    mask.addSpotlight(overlay.width, overlay.height, overlay.pointer, app.spotlightRadius,
+      SpotlightFeather, SpotlightDim, overlay.pointerInside)
+    renderer.draw(mask)
   # While capturing, only the drawing: none of Inkpane's own UI ends up in the screenshot.
   let toolbarShown = not (app.hideToolbar or app.capturing) and not app.toolbarInTheWay(overlay)
   if toolbarShown:
@@ -632,6 +647,8 @@ proc startSelecting(app: var App, on: bool) =
   if on and not pngAvailable():
     notifyError("Screenshots need SDL 3.4 (or SDL3_image): update SDL3 and restart Inkpane.")
     return
+  if on:
+    app.spotlight = false
   app.selecting = on
   app.selectOn = nil
   app.markAllDirty()
@@ -651,6 +668,7 @@ proc press(app: var App, button: Button) =
   of GripButton:
     return   # dragged, not pressed
   of PassButton:
+    app.spotlight = false
     app.startSelecting(false)
     app.boardTookInput = false
     app.setPassthrough(not app.passthrough)
@@ -664,6 +682,7 @@ proc press(app: var App, button: Button) =
   of CaptureButton: app.startSelecting(not app.selecting)
   of ToolButton:
     app.tool = ToolOrder[button.index].tool
+    app.spotlight = false
     app.startSelecting(false)
   of FillButton: app.fill = not app.fill
   of ColorButton: app.color = app.settings.palette[button.index]
@@ -693,6 +712,15 @@ proc changeWidth(app: var App, step: float32) =
   app.width = clamp(app.width + step, MinWidth, MaxWidth)
   app.markAllDirty()
 
+proc changeSize(app: var App, direction: int) =
+  let sign = float32(direction)
+  if app.spotlight:
+    app.spotlightRadius = clamp(app.spotlightRadius + sign * SpotlightStep,
+      MinSpotlightRadius, MaxSpotlightRadius)
+    app.markAllDirty()
+  else:
+    app.changeWidth(sign * WidthStep)
+
 proc handleKey(app: var App, event: KeyboardEvent) =
   if app.typingOn != nil:
     app.typingKey(event)
@@ -708,6 +736,7 @@ proc handleKey(app: var App, event: KeyboardEvent) =
     return
   if not (ctrl or shift) and app.drawingOn == nil:
     if event.scancode == SCANCODE_1 or event.key == SDLK_V:
+      app.spotlight = false
       app.startSelecting(false)
       app.boardTookInput = false
       app.setPassthrough(true)
@@ -715,6 +744,7 @@ proc handleKey(app: var App, event: KeyboardEvent) =
     for key in ToolOrder:
       if key.keyFor(event):
         app.tool = key.tool
+        app.spotlight = false
         app.startSelecting(false)
         return
   case event.key
@@ -728,6 +758,9 @@ proc handleKey(app: var App, event: KeyboardEvent) =
       app.drawingOn = nil
     elif app.selecting:
       app.startSelecting(false)
+    elif app.spotlight:
+      app.spotlight = false
+      app.markAllDirty()
     elif app.help:
       app.help = false
       app.markAllDirty()
@@ -762,6 +795,11 @@ proc handleKey(app: var App, event: KeyboardEvent) =
   of SDLK_S:
     if ctrl and app.drawingOn == nil:
       app.startSelecting(not app.selecting)
+    elif not (ctrl or shift) and app.drawingOn == nil:
+      app.spotlight = not app.spotlight
+      if app.spotlight:
+        app.startSelecting(false)
+      app.markAllDirty()
   of SDLK_W, SDLK_B:
     if ctrl:   # Ctrl+W whiteboard, Ctrl+B blackboard; the same key again goes back
       let board = if event.key == SDLK_W: Whiteboard else: Blackboard
@@ -773,13 +811,13 @@ proc handleKey(app: var App, event: KeyboardEvent) =
     if ctrl and target != nil:
       target.dirty = target.scene.redo() or target.dirty
   of SDLK_MINUS, SDLK_KP_MINUS:
-    app.changeWidth(-WidthStep)
+    app.changeSize(-1)
   of SDLK_PLUS, SDLK_EQUALS, SDLK_KP_PLUS:
-    app.changeWidth(WidthStep)
+    app.changeSize(1)
   else:
     # [ and ] by position, as on a US keyboard: elsewhere they need AltGr or are missing.
-    if event.scancode == SCANCODE_LEFTBRACKET: app.changeWidth(-WidthStep)
-    elif event.scancode == SCANCODE_RIGHTBRACKET: app.changeWidth(WidthStep)
+    if event.scancode == SCANCODE_LEFTBRACKET: app.changeSize(-1)
+    elif event.scancode == SCANCODE_RIGHTBRACKET: app.changeSize(1)
 
 proc handleEvent(app: var App, event: Event) =
   case event.`type`
@@ -883,7 +921,7 @@ proc handleEvent(app: var App, event: Event) =
   of EVENT_MOUSE_WHEEL:
     if event.wheel.y == 0:
       return   # horizontal scroll
-    app.changeWidth(if event.wheel.y > 0: WidthStep else: -WidthStep)
+    app.changeSize(if event.wheel.y > 0: 1 else: -1)
   of EVENT_WINDOW_MOUSE_LEAVE:
     let overlay = app.overlayFor(event.window.windowID)
     if overlay != nil:
@@ -949,6 +987,7 @@ proc hideOverlays(app: var App) =
   app.boardTookInput = false
   app.selecting = false
   app.selectOn = nil
+  app.spotlight = false
   setTrayDrawing(false)
 
 proc startTour(app: var App) =
@@ -963,6 +1002,7 @@ proc startTour(app: var App) =
   app.board = Whiteboard
   app.boardHint = false
   app.boardTookInput = false
+  app.spotlight = false
   app.help = false
   app.tour.begin(app.tourView)
   app.markAllDirty()
@@ -1375,7 +1415,7 @@ proc run(): int =
   setFontLookup(proc (): string = settings.findFont())
   var app = App(settings: settings, color: settings.palette[settings.color], width: settings.width,
     tool: settings.tool, fill: settings.fill, hideToolbar: not settings.toolbar,
-    toolbarPlace: loadToolbarPlace(), running: true)
+    toolbarPlace: loadToolbarPlace(), spotlightRadius: DefaultSpotlightRadius, running: true)
   exportObject(ServicePath, ServiceXml, ServiceInterface, serviceMethod)
   startTray(ServiceName, DefaultShortcutHint)
   defer: app.hideOverlays()
