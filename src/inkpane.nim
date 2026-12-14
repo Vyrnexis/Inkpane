@@ -116,6 +116,8 @@ const
   DrawingWaitMs = 50'i32   # while drawing, how often D-Bus (tray, shortcut) is serviced
   LaserWaitMs = 16'i32     # ~60 fps while a laser trail is fading out
   LaserFadeMs = 900'u64
+  AiShotNoticeMs = 2000'u64
+  AiShotNotice = "AI took a screenshot"
 
 type
   Command = enum            # values are the D-Bus method names of our service
@@ -175,6 +177,7 @@ type
     spotlight: bool      # S: dim everything except a circular cutout around the pointer
     spotlightRadius: float32
     capturing: bool      # a clean frame for a screenshot: none of Inkpane's own UI
+    aiShotNoticeUntil: uint64   # show a brief top-right chip after an AI screenshot
     aiGroups: int        # Draw and DrawMany calls so far: each one's items share a group
     tour: Tour
     undos, screenshots, closes: int   # counted for the tour
@@ -312,6 +315,14 @@ proc drawBottomChip(overlay: Overlay, text: string, margin: float32, textSize = 
   let size = measureText(text, textSize)
   overlay.drawChip(text, FPoint(x: round((overlay.width - size.x) / 2),
     y: overlay.height - size.y - margin), textSize)
+
+proc drawTopRightChip(overlay: Overlay, text: string, margin = 20'f32, textSize = TooltipSize) =
+  ## A subtle notice in the top-right corner.
+  let size = measureText(text, textSize)
+  let pad = round(textSize * 0.57)
+  let x = max(round(overlay.width - size.x - pad - margin), pad + 12)
+  let y = round(margin + pad / 2)
+  overlay.drawChip(text, FPoint(x: x, y: y), textSize)
 
 proc drawTooltip(app: App, overlay: Overlay) =
   let button = overlay.toolbar.buttons[app.hoverButton]
@@ -499,6 +510,9 @@ proc render(app: App, overlay: Overlay) =
     overlay.drawTypingHint()
   if toolbarShown and app.tooltip and app.hoverOn == overlay:
     app.drawTooltip(overlay)
+  if not app.capturing and textAvailable() and app.aiShotNoticeUntil > 0 and
+      getTicks() < app.aiShotNoticeUntil:
+    overlay.drawTopRightChip(AiShotNotice)
   if app.help and not app.capturing:
     overlay.drawHelp()
   overlay.texts.endFrame()
@@ -872,6 +886,7 @@ proc syncDisplays(app: var App) =
     app.board = Transparent
     app.boardHint = false
     app.boardTookInput = false
+    app.aiShotNoticeUntil = 0
     setTrayDrawing(false)
     return
   for overlay in app.overlays:
@@ -1050,6 +1065,7 @@ proc hideOverlays(app: var App) =
   app.selecting = false
   app.selectOn = nil
   app.spotlight = false
+  app.aiShotNoticeUntil = 0
   setTrayDrawing(false)
 
 proc startTour(app: var App) =
@@ -1284,6 +1300,9 @@ proc answer(app: var App, command: Command, parameters: GVariant): GVariant =
       raise newException(ValueError, "Bad area " & $w & " × " & $h)
     let path = runtimeDir() / "capture.png"
     app.saveCapture(monitor, Rect(x: x, y: y, w: w, h: h), width, height, path)
+    if app.drawing:
+      app.aiShotNoticeUntil = getTicks() + AiShotNoticeMs
+      app.markAllDirty()
     result = g_variant_new("(s)", path.cstring)
 
 ############################
@@ -1508,6 +1527,9 @@ proc run(): int =
       app.handleEvent(event)
     app.collectCommands()
     app.updateLasers()
+    if app.aiShotNoticeUntil > 0 and getTicks() >= app.aiShotNoticeUntil:
+      app.aiShotNoticeUntil = 0
+      app.markAllDirty()
     if app.tour.active and app.tour.update(app.tourView):
       app.markAllDirty()
     app.updateTooltip()
