@@ -22,6 +22,10 @@ proc run*(args: openArray[string], input = "", output = false): tuple[code: int,
     discard dup2(stdinPipe[0], 0)
     if output:
       discard dup2(stdoutPipe[1], 1)
+    else:   # never inherit our stdout: for inkpane-mcp it is the JSON-RPC transport
+      let null = open("/dev/null", O_WRONLY)
+      discard dup2(null, 1)
+      if null > 2: discard close(null)
     discard close(stdinPipe[0])
     discard close(stdinPipe[1])
     if output:
