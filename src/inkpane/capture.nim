@@ -13,6 +13,7 @@ type
   Monitor* = object
     name*: string
     bounds*: Rect   # logical px, in desktop coordinates
+    scale*: float32 = 1.0   # pixels per logical px (content scale)
 
 var
   tried = false
@@ -47,7 +48,10 @@ proc monitors*(): seq[Monitor] =
     var bounds: Rect
     if getDisplayBounds(displays[i], bounds):
       let name = getDisplayName(displays[i])
-      result.add(Monitor(name: if name.isNil: "Monitor " & $(i + 1) else: $name, bounds: bounds))
+      var scale = float32(getDisplayContentScale(displays[i]))
+      if scale <= 0: scale = 1.0
+      result.add(Monitor(name: if name.isNil: "Monitor " & $(i + 1) else: $name,
+                         bounds: bounds, scale: scale))
   sdlFree(displays)
 
 ############################
@@ -73,12 +77,45 @@ proc crop*(shot: string, desktop: openArray[Monitor], monitor: int, area: Rect,
     top = min(top, m.bounds.y)
     right = max(right, m.bounds.x + m.bounds.w)
     bottom = max(bottom, m.bounds.y + m.bounds.h)
-  let factor = image.w.float / float(right - left)
+  if right <= left or bottom <= top:
+    return nil
   let m = desktop[monitor].bounds
   let region = if area.w > 0 and area.h > 0: area else: Rect(w: m.w, h: m.h)
-  var source = Rect(x: cint(float(m.x - left + region.x) * factor),
-                    y: cint(float(m.y - top + region.y) * factor),
-                    w: cint(float(region.w) * factor), h: cint(float(region.h) * factor))
+  var factorX = image.w.float / float(right - left)   # one uniform scale for the desktop
+  var factorY = image.h.float / float(bottom - top)
+  var offsetX = float(m.x - left + region.x) * factorX
+  var offsetY = float(m.y - top + region.y) * factorY
+  var sizeW = float(region.w) * factorX
+  var sizeH = float(region.h) * factorY
+  var mixed = false
+  var maxScale = 0.0
+  for d in desktop:
+    maxScale = max(maxScale, float(d.scale))
+    if d.scale != desktop[0].scale: mixed = true
+  if mixed:
+    # Mixed DPI: the portal either rendered everything at one scale (the exact mapping
+    # above) or packed each monitor at its own pixel scale. Tell which by the image size.
+    var packedW, packedH = 0.0
+    for d in desktop:
+      let s = float(d.scale)
+      packedW = max(packedW, float(d.bounds.x - left + d.bounds.w) * s)
+      packedH = max(packedH, float(d.bounds.y - top + d.bounds.h) * s)
+    let uniformW = float(right - left) * maxScale
+    let uniformH = float(bottom - top) * maxScale
+    let logicalW = float(right - left)
+    let logicalH = float(bottom - top)
+    let imgW = image.w.float
+    let imgH = image.h.float
+    let packedErr = abs(imgW - packedW) + abs(imgH - packedH)
+    let uniformErr = min(abs(imgW - uniformW) + abs(imgH - uniformH),
+                         abs(imgW - logicalW) + abs(imgH - logicalH))
+    if packedErr < uniformErr:
+      let s = float(desktop[monitor].scale)
+      offsetX = float(m.x - left + region.x) * s
+      offsetY = float(m.y - top + region.y) * s
+      sizeW = float(region.w) * s
+      sizeH = float(region.h) * s
+  var source = Rect(x: cint(offsetX), y: cint(offsetY), w: cint(sizeW), h: cint(sizeH))
   if source.x < 0: (source.w, source.x) = (source.w + source.x, 0'i32)   # area past the edge
   if source.y < 0: (source.h, source.y) = (source.h + source.y, 0'i32)
   source.w = min(source.w, image.w - source.x)
