@@ -1596,7 +1596,7 @@ proc updateLasers(app: var App) =
     if first >= overlay.laserTrail.len:
       overlay.laserTrail.setLen(0)
     elif first > 0:
-      overlay.laserTrail.delete(0 ..< first)
+      overlay.laserTrail = overlay.laserTrail[first .. ^1]
       overlay.laserTrail[0].start = true
     overlay.dirty = true
 
