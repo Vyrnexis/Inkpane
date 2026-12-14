@@ -1224,7 +1224,7 @@ proc forwardToRunningInstance(command: Command): int =
     1
 
 proc usage() =
-  echo """Usage: inkpane [--toggle | --on | --off | --quit]
+  echo """Usage: inkpane [--toggle | --on | --off | --tour | --quit]
 
 Starts Inkpane in the background (tray icon). With an instance already running,
 the options control it; plain `inkpane` then toggles drawing.
