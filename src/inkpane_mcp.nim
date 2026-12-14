@@ -550,6 +550,11 @@ proc close(args: JsonNode): JsonNode =
 
 var session: RemoteSession   # started on the first click or key, kept for the session
 
+proc resetSession() =
+  if not session.isNil:
+    session.close()
+    session = nil
+
 proc clickingAllowed(): bool =
   ## The user's choice in inkpane.conf, [ai] clicking; read on every use, so turning it
   ## off takes effect at once.
@@ -898,6 +903,8 @@ proc callTool(name: string, args: JsonNode): JsonNode =
     flush()
   except CatchableError as e:
     pending.setLen(0)
+    if e of DBusError:
+      resetSession()
     # Inkpane's own message, without GDBus's "GDBus.Error:org.….Failed: " in front.
     let message = if e.msg.startsWith("GDBus.Error:"): e.msg.split(": ", 1)[^1] else: e.msg
     result = reply(message)
