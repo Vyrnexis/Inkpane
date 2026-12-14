@@ -238,7 +238,8 @@ proc takeScreenshot*(): string =
     raise newException(PortalError, "The screenshot is not a local file: " & address)
   var i = "file://".len   # the path, with %XX escapes decoded
   while i < address.len:
-    if address[i] == '%' and i + 2 < address.len:
+    if address[i] == '%' and i + 2 < address.len and
+        address[i + 1] in HexDigits and address[i + 2] in HexDigits:
       result.add(chr(fromHex[int](address[i + 1 .. i + 2])))
       i += 3
     else:
