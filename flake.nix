@@ -84,6 +84,20 @@
             done
           '';
 
+          doInstallCheck = true;
+          installCheckPhase = ''
+            runHook preInstallCheck
+            export HOME=$TMPDIR
+            export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath [ pkgs.glib ]}
+            mkdir -p bin
+            ln -sf $out/bin/inkpane-mcp bin/inkpane-mcp
+            for t in tests/test_*.nim; do
+              nim c -r --noNimblePath --path:$sdl3Nim/src --path:src --hints:off \
+                --nimcache:$TMPDIR/cache-test --outdir:$TMPDIR/tests "$t"
+            done
+            runHook postInstallCheck
+          '';
+
           meta = {
             description = "Draw on your screen through a transparent Wayland overlay";
             homepage = "https://github.com/Vyrnexis/Inkpane";
