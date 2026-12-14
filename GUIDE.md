@@ -96,6 +96,11 @@ follow [Excalidraw](https://excalidraw.com), so if you know it you know Inkpane.
 | 9 / H | **Highlighter** | Marking a line of text or code |
 | N | **Step marker** | Numbered circles 1, 2, 3 for walkthroughs |
 | 0 / E | **Eraser** | Removing whole items |
+| K | **Laser pointer** | Fading glowing trail for live demos; leaves nothing behind |
+
+You can also toggle **Spotlight** mode with **S**: it dims the screen except a soft
+circle around the cursor (use the mouse wheel, `-` `+` or `[` `]` to resize the circle;
+press **S**, pick a tool or press **Esc** to turn it off).
 
 The pointer previews what you will get at its real size: a ring as wide as the pen, the
 eraser or the step marker, or a text cursor as tall as a line of text.
@@ -212,7 +217,10 @@ desktop.
 Press **Ctrl+S** (or click the camera at the right end of the toolbar), then:
 
 - **drag** a rectangle to capture that area, or
-- **click** to capture the whole monitor.
+- **click** (or press **Enter**) to capture the whole monitor.
+
+Or press **Ctrl+Shift+S** to capture the whole active monitor immediately without
+entering selection mode.
 
 **Esc** or a right click cancels. The screenshot includes your drawing but none of
 Inkpane's own parts (toolbar, cursor ring, hints). It is saved as
@@ -348,6 +356,8 @@ bind = SUPER, Z, exec, inkpane --toggle
 - The cursor ring and the toolbar are recorded too. Hide the toolbar with **Tab** for a
   cleaner video; the keys still work.
 - Use **click-through** to show a step and then do it, without cutting the recording.
+- Use the **laser pointer** (**K**) or **spotlight** (**S**) to draw attention without
+  leaving marks to clean up afterwards.
 - **Step markers** plus short **text** labels make walkthroughs easy to follow.
 - The **whiteboard** (Ctrl+W) gives you a clean page to sketch on mid-recording, and
   Ctrl+W again brings your desktop back with the drawing intact.

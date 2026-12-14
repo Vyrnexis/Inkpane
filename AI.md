@@ -19,8 +19,17 @@ Inkpane, and `inkpane-mcp` only runs when an AI client starts it.
 
 ## Set up with Claude Code
 
-Install Inkpane first (see the [README](README.md#install)), so that both `inkpane` and
-`inkpane-mcp` are on your PATH. Then, in [Claude Code](https://claude.com/claude-code):
+**What you need first:**
+
+- Both `inkpane` and `inkpane-mcp` installed and on your `PATH` (see the
+  [README](README.md#install)).
+- **SDL3_ttf** (`sdl3_ttf` on Arch, `libsdl3-ttf0` on Debian/Ubuntu, `SDL3_ttf` on Fedora)
+  for text labels, callouts, step markers and the walkthrough card.
+- **SDL 3.4** (or `SDL3_image`) and your desktop's screenshot portal for screenshots.
+- Optional: **`wl-clipboard`** if you enable [AI clicking](#letting-the-ai-click-opt-in),
+  so typed text pastes cleanly on any keyboard layout.
+
+Then, in [Claude Code](https://claude.com/claude-code):
 
 ```
 /plugin marketplace add Vyrnexis/Inkpane
@@ -43,8 +52,10 @@ Ask the way you'd ask someone looking over your shoulder:
 ## What to expect
 
 - **On your screen**, Claude circles the right control, adds a short label or numbered
-  steps, and explains *why* in the chat. After each step, tell it "done" (or what
-  happened); it takes a screenshot to check and shows the next step.
+  steps, and explains *why* in the chat. For multi-step walkthroughs it can also show an
+  on-screen card with **Next**, **I'm stuck** and **Stop** buttons so you don't have to
+  switch back to the terminal after every step. Otherwise just tell it "done" (or what
+  happened) in chat; it takes a screenshot to check and shows the next step.
 - **On the whiteboard**, it draws a small lesson that stands on its own (title, diagram,
   numbered notes), because the board covers the chat. **Ctrl+W** takes you back to your
   desktop and **Esc** closes it.
@@ -104,14 +115,34 @@ clicking = yes
 
 - A screenshot shows your screen to the AI. Claude asks before its first one and says
   whenever it takes one, and only takes them while helping you.
+- Whenever the AI takes a screenshot, Inkpane briefly shows an **"AI took a screenshot"**
+  notice in the top-right corner of the screen.
 - Images it saves (tutorials) are cropped to the app's window.
 - Screenshots go through your desktop's screenshot permission. The first one asks you.
 
 ## Other MCP clients
 
-`inkpane-mcp` is a standard MCP server on stdio. To add only the server to Claude Code,
-without the skill, run `claude mcp add inkpane -- inkpane-mcp`. Coordinates are pixels of
-the latest screenshot of a monitor, origin top-left.
+`inkpane-mcp` is a standard MCP server on stdio. To add only the server to Claude Code
+(without the skill), run:
+
+```bash
+claude mcp add inkpane -- inkpane-mcp
+```
+
+For other MCP clients (Cursor, Zed, Claude Desktop, OpenCode, etc.), add it to your MCP
+config:
+
+```json
+{
+  "mcpServers": {
+    "inkpane": {
+      "command": "inkpane-mcp"
+    }
+  }
+}
+```
+
+Coordinates are pixels of the latest screenshot of a monitor, origin top-left.
 
 | Tool | Does |
 |---|---|
@@ -127,7 +158,7 @@ the latest screenshot of a monitor, origin top-left.
 | `undo_last`, `clear`, `set_board`, `close` | Remove the last call's marks, clear, show a board, close |
 | `click`, `scroll`, `type_text`, `press_keys` | Only with `[ai] clicking = yes` |
 
-Size: `inkpane-mcp` is about 236 KB, with no SDL. It talks to the running Inkpane over
+Size: `inkpane-mcp` is about 240 KB, with no SDL. It talks to the running Inkpane over
 D-Bus.
 
 ## Troubleshooting
@@ -135,8 +166,12 @@ D-Bus.
 - **"Inkpane is not running":** `inkpane-mcp` starts Inkpane when needed. It looks next
   to itself and then on your PATH. Check that both are installed:
   `which inkpane inkpane-mcp`.
+- **Callouts, labels or the walkthrough card fail:** install **SDL3_ttf** (`sdl3_ttf` on
+  Arch, `libsdl3-ttf0` on Debian/Ubuntu, `SDL3_ttf` on Fedora) and restart Inkpane.
 - **Screenshots fail or time out:** your desktop's permission dialog may be waiting
   behind another window. Allow it and try again.
-- **Clicks are refused:** Inkpane is in drawing mode (press **1** or **V** for
+- **Clicks or keys are refused:** Inkpane is in drawing mode (press **1** or **V** for
   click-through), or the spot is under Inkpane's toolbar (drag it away or hide it with
   **Tab**).
+- **AI typing misses symbols or pastes nothing:** install **`wl-clipboard`**. In
+  terminals, the AI should use `paste_keys: "ctrl+shift+v"`.

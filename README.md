@@ -8,11 +8,12 @@ through to show it working, press the key again and it is gone.
 
 ## Why Inkpane
 
-- **Small and fast.** A 253 KB program that waits in the tray at about 10 MB of memory
+- **Small and fast.** A ~285 KB program that waits in the tray at about 10 MB of memory
   and no CPU. Drawing is one cached mesh per monitor, anti-aliased, at full refresh rate.
 - **The tools people actually use.** Pen, rectangle, diamond, ellipse, arrow, line,
-  highlighter, text, numbered step markers and an eraser, with a whiteboard and
-  blackboard. No selection, no layers, nothing to save: annotate, then it is gone.
+  highlighter, text, numbered step markers, laser pointer, spotlight and an eraser, with
+  a whiteboard and blackboard. No selection, no layers, nothing to save: annotate, then it
+  is gone.
 - **Excalidraw's keys.** Tools on the number keys and letters (2 / R rectangle, 5 / A
   arrow, 7 / P pen …), Shift for squares and 15° angles, Ctrl from the centre.
 - **Click-through.** Keep your drawing on screen while you click and type in the app
@@ -31,9 +32,10 @@ a time, moving on as you do each one. It takes a few minutes.
 | Key | |
 |---|---|
 | **Meta+Z** | Start drawing · from click-through: back to drawing · while drawing: close and clear |
-| 2–0 or R D O A L P T H E, N | Pick a tool (the toolbar shows them all) |
+| 2–0 or R D O A L P T H E, N, K | Pick a tool (the toolbar shows them all; K is the fading laser pointer) |
+| S | Spotlight: dim the screen around the cursor (wheel or `-` `+` resizes) |
 | Shift+1–8 | Colour |
-| `-` `+`, `[` `]` or wheel | Thinner / thicker |
+| `-` `+`, `[` `]` or wheel | Thinner / thicker (or spotlight size) |
 | F | Fill rectangles, diamonds and ellipses |
 | Shift / Ctrl while dragging | Square, snap to 15° / draw from the centre |
 | Right drag | Erase |
@@ -42,7 +44,7 @@ a time, moving on as you do each one. It takes a few minutes.
 | C or Delete | Clear (Ctrl+Z brings it back) |
 | 1 / V | Click-through: apps get the mouse and keys, your drawing stays |
 | Ctrl+W / Ctrl+B | Whiteboard / blackboard |
-| Ctrl+S | Screenshot: drag an area, or click for the whole screen |
+| Ctrl+S / Ctrl+Shift+S | Screenshot: drag an area (or click / Enter for the whole screen); Shift+S grabs the monitor at once |
 | Tab | Hide or show the toolbar |
 | F1 | Every key, on screen |
 | Esc | Cancel the shape being drawn, or close and clear (Ctrl+Z next time brings it back) |
@@ -125,7 +127,7 @@ Measured on a release build (x86-64, KDE Plasma):
 
 | | |
 |---|---|
-| Binary | 253 KB; links only SDL3, libwayland-client and libc |
+| Binary | ~285 KB; links only SDL3, libwayland-client and libc |
 | Runs on | Any 64-bit x86 CPU (no AVX needed) with glibc 2.34 or newer |
 | Idle in the background | ~10 MB resident (~1.5 MB of it Inkpane's own), 0 % CPU |
 | Drawing | ~8 µs per pen point; one draw call per monitor per frame |
