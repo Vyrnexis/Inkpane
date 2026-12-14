@@ -14,6 +14,7 @@ type
     width*: uint32
     height*: uint32
     surface: pointer
+    display: pointer
 
   LayerHandle* = ptr Layer
 

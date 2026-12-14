@@ -21,6 +21,7 @@ typedef struct InkLayer {
     uint32_t width;
     uint32_t height;
     struct wl_surface *surface;
+    struct wl_display *display;
 } InkLayer;
 
 static struct wl_registry *ink_registry;
@@ -97,7 +98,7 @@ InkLayer *inkpane_layer_create(struct wl_display *display, struct wl_surface *su
                              struct wl_output *output, const char *name_space,
                              int exclusive_keyboard)
 {
-    if (!ink_layer_shell || !surface) {
+    if (!ink_layer_shell || !display || !surface) {
         return NULL;
     }
 
@@ -105,9 +106,14 @@ InkLayer *inkpane_layer_create(struct wl_display *display, struct wl_surface *su
     if (!layer) {
         return NULL;
     }
+    layer->display = display;
     layer->surface = surface;
     layer->layer_surface = zwlr_layer_shell_v1_get_layer_surface(
         ink_layer_shell, surface, output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, name_space);
+    if (!layer->layer_surface) {
+        free(layer);
+        return NULL;
+    }
 
     zwlr_layer_surface_v1_set_anchor(layer->layer_surface,
         ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
@@ -142,11 +148,13 @@ void inkpane_layer_set_passthrough(InkLayer *layer, int passthrough,
     }
     if (passthrough && ink_compositor) {
         struct wl_region *region = wl_compositor_create_region(ink_compositor);
-        if (width > 0 && height > 0) {
-            wl_region_add(region, x, y, width, height);
+        if (region) {
+            if (width > 0 && height > 0) {
+                wl_region_add(region, x, y, width, height);
+            }
+            wl_surface_set_input_region(layer->surface, region);
+            wl_region_destroy(region);
         }
-        wl_surface_set_input_region(layer->surface, region);
-        wl_region_destroy(region);
     } else {
         wl_surface_set_input_region(layer->surface, NULL);   /* NULL: the whole surface */
     }
@@ -154,6 +162,9 @@ void inkpane_layer_set_passthrough(InkLayer *layer, int passthrough,
         passthrough ? ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE
                     : ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE);
     wl_surface_commit(layer->surface);
+    if (layer->display) {
+        wl_display_flush(layer->display);
+    }
 }
 
 void inkpane_layer_destroy(InkLayer *layer)
