@@ -37,6 +37,7 @@ var
   subscribed: bool
   requestPrefix: string   # our requests' object paths start with this
   pendingResponses: Table[string, PortalResponse]
+  waitingRequests: int
   activatedShortcuts: seq[tuple[session, id: string]]
   tokenCounter: int
 
@@ -48,11 +49,13 @@ proc onRequestResponse(connection: GDBusConnection,
     senderName, objectPath, interfaceName, signalName: cstring,
     parameters: GVariant, userData: pointer) {.cdecl.} =
   let path = $objectPath
-  if not path.startsWith(requestPrefix):
-    return   # another app's request
+  if waitingRequests == 0 or not path.startsWith(requestPrefix):
+    return   # another app's request, or no active request waiting
   var code: uint32
   var results: GVariant
   g_variant_get(parameters, "(u@a{sv})", addr code, addr results)
+  if path in pendingResponses:
+    g_variant_unref(pendingResponses[path].results)
   pendingResponses[path] = PortalResponse(code: code, results: results)
 
 proc onShortcutActivated(connection: GDBusConnection,
@@ -100,6 +103,13 @@ proc portalRequest*(interfaceName, methodName: string, timeoutSeconds: int,
   ensureSubscribed()
   let token = newToken()
   let expectedPath = requestPrefix & token
+  inc waitingRequests
+  defer:
+    dec waitingRequests
+    if waitingRequests == 0:
+      for response in pendingResponses.values:
+        g_variant_unref(response.results)
+      pendingResponses.clear()
   let reply =
     try:
       call(PortalBusName, PortalObjectPath, interfaceName, methodName, buildParameters(token))
