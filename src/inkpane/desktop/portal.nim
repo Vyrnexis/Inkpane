@@ -230,6 +230,20 @@ proc takeActivated*(session: ShortcutSession): seq[string] =
 # Screenshot
 ############################
 
+proc decodeFileUri*(address: string): string =
+  ## The local path of a file:// URI, with %XX escapes decoded; PortalError for any other URI.
+  if not address.startsWith("file://"):
+    raise newException(PortalError, "The screenshot is not a local file: " & address)
+  var i = "file://".len
+  while i < address.len:
+    if address[i] == '%' and i + 2 < address.len and
+        address[i + 1] in HexDigits and address[i + 2] in HexDigits:
+      result.add(chr(fromHex[int](address[i + 1 .. i + 2])))
+      i += 3
+    else:
+      result.add(address[i])
+      inc i
+
 proc takeScreenshot*(): string =
   ## Screenshot of the whole desktop, without a dialog; returns the PNG's path. The
   ## portal writes the file and the caller owns it from then on.
@@ -244,14 +258,4 @@ proc takeScreenshot*(): string =
     raise newException(PortalError, "The desktop portal returned no screenshot.")
   let address = $g_variant_get_string(uriValue, nil)
   g_variant_unref(uriValue)
-  if not address.startsWith("file://"):
-    raise newException(PortalError, "The screenshot is not a local file: " & address)
-  var i = "file://".len   # the path, with %XX escapes decoded
-  while i < address.len:
-    if address[i] == '%' and i + 2 < address.len and
-        address[i + 1] in HexDigits and address[i + 2] in HexDigits:
-      result.add(chr(fromHex[int](address[i + 1 .. i + 2])))
-      i += 3
-    else:
-      result.add(address[i])
-      inc i
+  decodeFileUri(address)

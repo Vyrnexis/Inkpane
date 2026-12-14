@@ -36,3 +36,12 @@ task Protocols, "Regenerate the Wayland protocol code with wayland-scanner":
       dir & "generated/" & name & "-protocol.c"
   exec "wayland-scanner client-header " & dir & "protocols/wlr-layer-shell-unstable-v1.xml " &
     dir & "generated/wlr-layer-shell-unstable-v1-client-protocol.h"
+
+task test, "Run the unit and MCP smoke tests":
+  mkDir("bin")
+  # test_mcp talks to the real inkpane-mcp over stdio (nothing it runs needs D-Bus).
+  if not fileExists("bin/inkpane-mcp"):
+    exec "nim c --out:bin/inkpane-mcp src/inkpane_mcp.nim"
+  for file in listFiles("tests"):
+    if file.split('/')[^1].startsWith("test_") and file.endsWith(".nim"):
+      exec "nim c -r --path:src --hints:off --outdir:nimcache/tests " & file
