@@ -234,6 +234,10 @@ proc toolbarState(app: App, overlay: Overlay): ToolbarState =
     fill: app.fill, passthrough: app.passthrough, selecting: app.selecting,
     hover: app.toolbarHit(overlay))
 
+proc updateToolbar(app: App, overlay: Overlay) =
+  overlay.toolbar.update(FPoint(x: overlay.width, y: overlay.height), app.toolbarPlace,
+    overlay.mesh.pixelSize, app.toolbarState(overlay), app.settings.palette, app.settings.presets)
+
 proc toolbarInTheWay(app: App, overlay: Overlay): bool =
   ## While dragging under or near the toolbar it steps aside, so it never covers a stroke.
   let b = overlay.toolbar.bounds
@@ -378,8 +382,10 @@ proc render(app: App, overlay: Overlay) =
   # While capturing, only the drawing: none of Inkpane's own UI ends up in the screenshot.
   let toolbarShown = not (app.hideToolbar or app.capturing) and not app.toolbarInTheWay(overlay)
   if toolbarShown:
-    overlay.toolbar.update(FPoint(x: overlay.width, y: overlay.height), app.toolbarPlace,
-      overlay.mesh.pixelSize, app.toolbarState(overlay), app.settings.palette, app.settings.presets)
+    let prevBounds = overlay.toolbar.bounds
+    app.updateToolbar(overlay)
+    if app.passthrough and app.movingToolbar == nil and overlay.toolbar.bounds != prevBounds:
+      overlay.setPassthrough(true, overlay.toolbar.bounds)
     renderer.draw(overlay.toolbar)
   if app.selecting and not app.capturing:
     app.drawSelection(overlay)
@@ -448,6 +454,8 @@ proc follow(app: var App, overlay: Overlay, point: FPoint) =
 proc setPassthrough(app: var App, on: bool) =
   app.passthrough = on
   for overlay in app.overlays:
+    if on and not app.hideToolbar:
+      app.updateToolbar(overlay)
     let clickable = if app.hideToolbar: FRect() else: overlay.toolbar.bounds
     overlay.setPassthrough(on, clickable)
   app.markAllDirty()
@@ -836,6 +844,8 @@ proc showOverlays(app: var App) =
       if app.closed[i].width == overlay.width and app.closed[i].height == overlay.height:
         overlay.scene = move(app.closed[i].scene)
   app.closed.setLen(0)
+  for overlay in app.overlays:
+    app.updateToolbar(overlay)
   setTrayDrawing(true)
 
 proc hideOverlays(app: var App) =
