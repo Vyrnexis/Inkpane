@@ -147,9 +147,10 @@ proc apply(settings: var Settings, file: Ini) =
   read("toolbar", "visible"):
     settings.toolbar = parseBool(raw)
   read("text", "font"):
-    if not fileExists(raw):
+    let path = raw.expandTilde
+    if not fileExists(path):
       raise newException(ValueError, "no such file: " & raw)
-    settings.font = raw
+    settings.font = path
   read("screenshot", "folder"):
     settings.screenshotFolder = raw
 
