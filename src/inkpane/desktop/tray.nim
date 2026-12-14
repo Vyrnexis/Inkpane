@@ -219,6 +219,14 @@ proc menuProperty(name: string): GVariant =
   of "IconThemePath": g_variant_new("as", pointer(nil))
   else: nil
 
+proc handleMenuEvent(id: int32, eventId: string) =
+  if eventId == "clicked":
+    case id
+    of MenuToggleId: tray.actions.add(TrayStartStop)
+    of MenuTourId: tray.actions.add(TrayTour)
+    of MenuQuitId: tray.actions.add(TrayQuit)
+    else: discard
+
 proc menuMethod(methodName: string, parameters: GVariant, invocation: pointer) =
   case methodName
   of "GetLayout":
@@ -249,14 +257,21 @@ proc menuMethod(methodName: string, parameters: GVariant, invocation: pointer) =
     var timestamp: uint32
     g_variant_get(parameters, "(i&s@vu)", addr id, addr eventId, addr data, addr timestamp)
     g_variant_unref(data)
-    if $eventId == "clicked":
-      case id
-      of MenuToggleId: tray.actions.add(TrayStartStop)
-      of MenuTourId: tray.actions.add(TrayTour)
-      of MenuQuitId: tray.actions.add(TrayQuit)
-      else: discard
+    handleMenuEvent(id, $eventId)
     reply(invocation)
   of "EventGroup":
+    let eventsValue = g_variant_get_child_value(parameters, 0)
+    for i in 0 ..< g_variant_n_children(eventsValue).int:
+      let eventValue = g_variant_get_child_value(eventsValue, csize_t(i))
+      var id: int32
+      var eventId: cstring
+      var data: GVariant
+      var timestamp: uint32
+      g_variant_get(eventValue, "(i&s@vu)", addr id, addr eventId, addr data, addr timestamp)
+      g_variant_unref(data)
+      handleMenuEvent(id, $eventId)
+      g_variant_unref(eventValue)
+    g_variant_unref(eventsValue)
     reply(invocation, g_variant_new("(ai)", pointer(nil)))
   of "AboutToShow":
     reply(invocation, g_variant_new("(b)", cint(0)))
