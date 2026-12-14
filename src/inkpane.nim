@@ -48,7 +48,7 @@ const
     ("Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y", "Undo, redo"),
     ("C / Delete", "Clear (Ctrl+Z undoes it)"),
     ("Ctrl+W / Ctrl+B", "Whiteboard / blackboard"),
-    ("Ctrl+S", "Screenshot: drag an area, or click"),
+    ("Ctrl+S / Ctrl+Shift+S", "Screenshot: area or whole monitor"),
     ("Tab", "Hide the toolbar"),
     ("F1", "This help"),
     ("Esc", "Cancel a drag, else close")]
@@ -380,7 +380,7 @@ proc drawSelection(app: App, overlay: Overlay) =
     mesh.addFill(rectPath(FRect(w: w, h: h)), Dim)
   overlay.renderer.draw(mesh)
   if textAvailable() and app.selectOn != overlay:
-    overlay.drawBottomChip("Drag an area     Click  whole screen     Esc  cancel", 72)
+    overlay.drawBottomChip("Drag an area     Click / Enter  whole screen     Esc  cancel", 72)
 
 proc drawLaser(app: App, overlay: Overlay, background: FColor) =
   ## Ephemeral glowing trail that tapers and fades over LaserFadeMs.
@@ -653,6 +653,27 @@ proc startSelecting(app: var App, on: bool) =
   app.selectOn = nil
   app.markAllDirty()
 
+proc activeOverlay(app: App, fallback: Overlay): Overlay =
+  ## The overlay under the pointer, falling back to `fallback` or the first overlay.
+  for overlay in app.overlays:
+    if overlay.pointerInside:
+      return overlay
+  if fallback != nil: fallback
+  elif app.overlays.len > 0: app.overlays[0]
+  else: nil
+
+proc screenshotMonitor(app: var App, fallback: Overlay) =
+  ## Whole-monitor screenshot of the overlay under the pointer (or fallback).
+  let overlay = app.activeOverlay(fallback)
+  if overlay == nil:
+    return
+  if not pngAvailable():
+    notifyError("Screenshots need SDL 3.4 (or SDL3_image): update SDL3 and restart Inkpane.")
+    return
+  if app.selecting:
+    app.startSelecting(false)
+  app.screenshot(overlay, Rect())
+
 proc finishSelecting(app: var App) =
   ## Mouse up in capture mode: a drag captures that area, a click the whole monitor.
   let overlay = app.selectOn
@@ -792,9 +813,15 @@ proc handleKey(app: var App, event: KeyboardEvent) =
       let changed = if shift: target.scene.redo() else: target.scene.undo()
       target.dirty = target.dirty or changed
       if changed and not shift: inc app.undos
+  of SDLK_RETURN, SDLK_KP_ENTER:
+    if app.selecting:
+      app.screenshotMonitor(target)
   of SDLK_S:
     if ctrl and app.drawingOn == nil:
-      app.startSelecting(not app.selecting)
+      if shift:
+        app.screenshotMonitor(target)
+      else:
+        app.startSelecting(not app.selecting)
     elif not (ctrl or shift) and app.drawingOn == nil:
       app.spotlight = not app.spotlight
       if app.spotlight:
