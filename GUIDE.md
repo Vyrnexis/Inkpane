@@ -1,476 +1,334 @@
 # Inkpane user guide
 
-Everything Inkpane does, and how to get the most out of it. For installation see the
-[README](README.md).
-
-- [The basics](#the-basics)
-- [The tour](#the-tour)
-- [Drawing tools](#drawing-tools)
-- [Text and step markers](#text-and-step-markers)
-- [Colour, width and fill](#colour-width-and-fill)
-- [Fixing mistakes](#fixing-mistakes)
-- [Freeze, magnify and hide](#freeze-magnify-and-hide)
-- [Click-through](#click-through)
-- [Whiteboard and blackboard](#whiteboard-and-blackboard)
-- [Screenshots](#screenshots)
-- [AI assistants (optional)](#ai-assistants-optional)
-- [The toolbar](#the-toolbar)
-- [Several monitors](#several-monitors)
-- [Settings](#settings)
-- [Controlling Inkpane from scripts](#controlling-inkpane-from-scripts)
-- [Tips for screen recordings](#tips-for-screen-recordings)
-- [Troubleshooting](#troubleshooting)
+[Install Inkpane](README.md#install) · [Drawing tools](#drawing-tools) · [Editing](#fixing-mistakes) · [Presenting](#freeze-magnify-and-hide) · [Screenshots](#screenshots) · [Settings](#settings) · [Commands](#controlling-inkpane-from-scripts) · [Troubleshooting](#troubleshooting)
 
 ## The basics
 
-Inkpane waits in the background with an icon in the system tray. It has three states:
+Run `inkpane --on` to start drawing. Press **F1** for a shortcut reminder.
+The suggested global shortcut is **Meta+Z**. Meta is often labelled Super or
+shown as a Windows logo. If your desktop assigned another shortcut, use it
+wherever this guide says Meta+Z.
 
-```
-          Meta+Z                      1 / V
- Closed ─────────▶ Drawing ─────────────────────▶ Click-through
-   ▲                │  ▲                              │
-   │   Meta+Z or    │  │  Meta+Z, or click a tool     │
-   └──── Esc ───────┘  └──── in the toolbar ──────────┘
-   (clears everything; Ctrl+Z next time brings it back)
-```
+| Current state | Where clicks and keys go | What Meta+Z does |
+| --- | --- | --- |
+| Background | Your apps | Opens the overlay |
+| Drawing | Inkpane | Closes the overlay and clears the screen |
+| Click-through | Your apps, except for clicks on the toolbar or a guide card | Returns to drawing with your marks intact |
 
-- **Closed**: nothing on screen, nothing intercepted.
-- **Drawing**: a transparent layer covers every monitor, panels included. It takes the
-  mouse and keyboard, so everything you do draws.
-- **Click-through**: the drawing stays visible, but the mouse and keyboard go to the apps
-  underneath. See [Click-through](#click-through).
+A left-click on the tray icon and `inkpane --toggle` follow the same rules.
+The tray menu also has **Start Drawing** or **Stop Drawing** and **Quit Inkpane**.
 
-Closing always clears: nothing stays on your screen afterwards, and there is nothing
-to save or tidy up. Closed by mistake? Start drawing again and press Ctrl+Z: the last
-drawing comes back.
+**Want to hide your work without losing it?** Press **F4** in drawing mode.
+Closing the overlay clears the screen and keeps just one recovery step.
+Quitting the application discards that recovery step.
 
-**Meta+Z** (the Windows/Super key and Z) is the main key. What it does depends on the state:
+### The tour
 
-| Now | Meta+Z |
-|---|---|
-| Closed | Start drawing |
-| Drawing | Close and clear |
-| Click-through | Back to drawing, drawing kept |
-
-A **left click on the tray icon** and `inkpane --toggle` do exactly the same. The tray
-icon's **right-click menu** has *Start Drawing* / *Stop Drawing*, which always do what
-they say, *Take the Tour* (see [the tour](#the-tour)) and *Quit Inkpane*.
-
-The first time, KDE asks you to confirm the shortcut. To use another key, change it in
-System Settings → Shortcuts → Inkpane.
-
-**Esc** closes and clears from drawing mode (in click-through, Esc goes to the app you
-are using, like any other key). In the middle of a drag, Esc only drops the shape or
-stroke you are drawing. Pressed Esc too soon? Start drawing again and press Ctrl+Z.
-
-## The tour
-
-The quickest way to learn the keys is to press them. *Take the Tour* in the tray icon's
-menu (or `inkpane --tour`) opens the whiteboard and shows one step at a time at the
-bottom of the screen: a key, and what to do with it. Do it and the next step appears.
-
-The seven steps cover a rectangle, an arrow, changing colour, erasing, undo,
-click-through and an optional screenshot. **V** puts the whiteboard away so you
-can try a real app. Use the tray icon or your global shortcut to return to drawing.
-
-While Inkpane has keyboard focus, **→** skips a step and **←** goes back.
-Finish by taking a screenshot or press **Esc** to close the overlay.
+Choose **Take the Tour** from the tray menu or run `inkpane --tour`.
+The tour starts on a whiteboard. Follow the prompt at the bottom of the screen
+to draw a box and arrow, change colour, erase, undo, try click-through and
+capture a screenshot. Use **←** and **→** to revisit or skip exercises while
+drawing. At the last step, take a screenshot or press **Esc** to finish.
 
 ## Drawing tools
 
-Pick a tool with its number key, its letter, or the toolbar. The number keys work by
-position, so on AZERTY and other layouts it is the key where 2, 3, … would be. The keys
-follow [Excalidraw](https://excalidraw.com), so if you know it you know Inkpane.
+Pick a toolbar icon, press its letter, or use the number row. These are the
+default letters. You can [remap them](#settings) without changing the numbers.
 
-| Key | Tool | Use it for |
-|---|---|---|
-| 2 / R | **Rectangle** | Boxing a button, a window or a region |
-| 3 / D | **Diamond** | Decisions in a quick diagram, or just variety |
-| 4 / O | **Ellipse** | Circling something |
-| 5 / A | **Arrow** | Pointing at things |
-| 6 / L | **Line** | Underlining, connecting |
-| 7 / P | **Pen** | Freehand: ticks, crosses, handwriting (the default) |
-| 8 / T | **Text** | Labels, see [Text and step markers](#text-and-step-markers) |
-| 9 / H | **Highlighter** | Marking a line of text or code |
-| N | **Step marker** | Numbered circles 1, 2, 3 for walkthroughs |
-| 0 / E | **Eraser** | Removing whole items |
-| K | **Laser pointer** | Fading glowing trail for live demos; leaves nothing behind |
+| Key | Tool | How to use it |
+| --- | --- | --- |
+| **2** or **R** | Rectangle | Drag between opposite corners |
+| **3** or **D** | Diamond | Drag the bounding box for a decision in a diagram |
+| **4** or **O** | Ellipse | Drag around a control or area |
+| **5** or **A** | Arrow | Drag towards the point you want to indicate |
+| **6** or **L** | Line | Drag between two points |
+| **7** or **P** | Pen | Draw freehand. A supported stylus can vary the width with pressure |
+| **8** or **T** | Text | Click to type a label or double-click a label to edit it |
+| **9** or **H** | Highlighter | Drag a straight translucent stroke across text |
+| **0** or **E** | Eraser | Drag across whole marks to remove them |
+| **N** | Step marker | Click to place the next number |
+| **K** | Laser pointer | Drag to leave a fading trail |
 
-You can also toggle **Spotlight** mode with **S**: it dims the screen except a soft
-circle around the cursor (use the mouse wheel, `-` `+` or `[` `]` to resize the circle;
-press **S**, pick a tool or press **Esc** to turn it off).
+Hold **Shift** while dragging a rectangle, diamond or ellipse to keep its width
+and height equal. Hold **Ctrl** to draw outwards from the centre. Combine them
+to draw a circle around the pointer.
 
-The pointer previews what you will get at its real size: a ring as wide as the pen, the
-eraser or the step marker, or a text cursor as tall as a line of text.
+For lines, arrows and highlights, **Shift** snaps the angle in 15° steps.
+You can press or release the modifier during the drag. **Esc** cancels an
+unfinished stroke or shape.
 
-**Shapes, arrows, lines and the highlighter** are dragged from one corner or end to the
-other. Hold modifiers while dragging (you can press and release them mid-drag):
+### Colour, width and fill
 
-| Hold | Rectangle, diamond, ellipse | Arrow, line, highlighter |
-|---|---|---|
-| Shift | Square, equal-sided diamond, circle | Snap to 15° steps (perfectly level, upright, 45°…) |
-| Ctrl | Draw from the centre outwards | — |
+- **Shift+1** through **Shift+8** pick a palette slot. The default palette starts
+  with red, orange and yellow.
+- Use the **mouse wheel**, **−** and **+**, or **[** and **]** to change width.
+  The toolbar also has three preset widths. Width controls text and marker size.
+- **F** toggles solid fill for new rectangles, diamonds and ellipses.
+- With spotlight active, the width controls resize the spotlight instead.
 
-A click without dragging draws nothing, so a stray click with a shape tool is harmless.
-Changed your mind halfway through a drag? Press **Esc** before letting go.
+### Text and step markers
 
-**The pen** smooths out the jitter of your hand and mouse without lagging behind. It
-ends exactly where you let go. On a supported stylus, pressure changes the stroke
-width. Set `pressure = no` under `[pen]` for a fixed width.
+Press **T**, click where the first line should begin and type. While editing,
+letters go into the label. **Shift+Enter** starts another line, **Ctrl+V**
+pastes and **Backspace** removes the last character.
 
-**The highlighter** is a straight, wide, see-through bar in the current colour. Drag it
-along a line of text; hold Shift to keep it perfectly level. Yellow (Shift+3) is the
-classic choice. Where two bars cross they get darker, like a real highlighter.
+Press **Enter** or click elsewhere to finish. To revise an existing label,
+select Text and double-click it. **Esc** discards a new label or restores the
+original wording of a label you were editing.
 
-**The eraser** removes every item it touches as you drag over them: a whole stroke,
-shape or text at a time. You do not need to switch to it: **a right drag erases** with
-any tool.
+Press **N** and click to place a numbered circle. Each monitor counts from
+its highest visible marker. Undoing the last marker frees that number.
+Removing a marker in the middle leaves the other numbers in place.
 
-## Text and step markers
-
-Both need SDL3_ttf, see [Troubleshooting](#text-tools-do-nothing).
-
-**Text** (8 / T):
-
-1. Click where the text should start. The first line is centred on the pointer.
-2. Type. A hint under the text reminds you of the keys:
-   - **Enter** finishes the text,
-   - **Shift+Enter** starts a new line,
-   - **Backspace** deletes,
-   - **Ctrl+V** pastes,
-   - **Esc** cancels and removes it.
-3. A click anywhere else also finishes it (and with the text tool, starts the next one).
-
-With the text tool selected, **double-click an existing label** to edit it.
-**Enter** keeps the change. **Esc** restores the original text. While typing you
-can write "Press R" without switching to the rectangle tool.
-
-The text size follows the width (`-` `+`, `[` `]` or the mouse wheel): the default width gives
-27 px text. Text has a thin halo, dark behind light colours and light behind dark ones,
-so it stays readable over any background.
-
-**Step markers** (N) are filled circles with a number. Each click places the next one:
-1, 2, 3. Undo a marker and its number is free again, so the next click reuses it; erase
-one from the middle and the next still counts on from the highest. Their size also
-follows the width.
-
-## Colour, width and fill
-
-- **Colour**: Shift+1 to Shift+8, or the colour dots in the toolbar. The default
-  palette is red, orange, yellow, green, blue, purple, white and black; you can change
-  it in the [settings](#settings).
-- **Width**: `-` and `+`, `[` and `]`, the mouse wheel, or the three width buttons in
-  the toolbar. `[` and `]` are the two keys right of P, whatever your layout prints on them.
-  It applies to the next thing you draw, not to what is already there.
-- **Fill** (F, or the shape button in the toolbar): rectangles, diamonds and ellipses
-  are drawn solid instead of outlined. Useful to cover something you do not want on a
-  recording. The button shows the current shape solid or outlined, and is greyed out
-  while a tool without an inside is selected.
+Text and markers require [SDL3_ttf and a font](#text-tools-do-nothing).
 
 ## Fixing mistakes
 
-| Key | Action |
-|---|---|
-| Ctrl+Z | Undo |
-| Ctrl+Shift+Z or Ctrl+Y | Redo |
-| Right drag, or the eraser | Remove items |
-| Alt+drag | Move an annotation |
-| Alt+Delete | Delete the annotation under the pointer |
-| Shift+C | Clear only the active monitor |
-| C or Delete | Clear everything, keep drawing |
-| Esc while dragging | Drop the shape being drawn |
-| Esc | Clear everything and close |
+| Action | Shortcut |
+| --- | --- |
+| Move an item | **Alt+drag** the item. Press **Esc** during the drag to cancel |
+| Delete one item | Point at it and press **Alt+Delete** |
+| Erase several items | **Right-drag** with any tool |
+| Undo | **Ctrl+Z** |
+| Redo | **Ctrl+Shift+Z** or **Ctrl+Y** |
+| Clear the monitor under the pointer | **Shift+C** or **Shift+Delete** |
+| Clear all monitors | **C** or **Delete** |
+| Remove AI marks from every session and keep your own | **Ctrl+Shift+Delete** |
 
-One **Ctrl+Z** restores everything removed in one eraser gesture. A batch of
-AI marks also counts as one undo step on each monitor. You can undo moving an
-item, editing a label or clearing the screen. To recover a drawing after closing
-Inkpane, reopen the overlay and press Ctrl+Z.
+An eraser swipe removes every item it touches. **Ctrl+Z** restores the whole
+swipe, even if you released the eraser with **Esc**. An AI batch groups its
+new marks into one undo step per monitor. A preceding clear is separate.
 
-## Freeze, magnify and hide
-
-- **F2** freezes a snapshot of the desktop behind your drawing. Underlying apps
-  keep running. Press **F2** again or **Esc** to return to the live view. Start
-  from the transparent desktop, with whiteboard and blackboard switched off.
-- **F3** freezes the desktop if needed and shows a 2× magnifier that follows the
-  pointer. Press it again to hide the magnifier while keeping the desktop frozen.
-  These two features use the same desktop permissions as screenshots.
-- **F4** temporarily hides annotations without changing undo history. Press it
-  again to restore them. Starting a new drawing gesture also reveals the marks.
-- For a brief ring where you press the mouse while drawing, set `clicks = yes`
-  under `[presentation]`. Inkpane cannot see clicks passed through to other apps.
+**Closed the overlay by accident?** Reopen it and press **Ctrl+Z** before
+drawing again. Recovery depends on the same monitors and dimensions still
+being available. Each monitor has its own undo history.
 
 ## Click-through
 
-Click-through keeps your drawing on screen while you use the apps underneath it. It is
-made for walkthroughs: draw an arrow to a button, then actually click that button,
-then draw the next step.
+Use this when the next step in a demonstration is to operate the app underneath.
 
-1. Draw your annotation.
-2. Press **1** or **V**, or click the cursor button at the left of the toolbar.
-3. Use your apps normally: click, scroll and type, even where you drew. Your drawing
-   stays on top.
-4. To draw again, either:
-   - **click a tool in the toolbar**: you are drawing again with that tool, or
-   - press **Meta+Z**: you are drawing again with the same tool as before.
+1. Draw an arrow pointing to a button.
+2. Press **V** or **1**, or click the cursor icon in the toolbar.
+3. Click the button in the app. Your arrow stays on screen.
+4. Choose a drawing tool in the toolbar or press **Meta+Z** to resume drawing.
 
-Switching to click-through restores the live desktop, even from a frozen view
-or an opaque board. The toolbar and any interactive guide card still take clicks.
-If you hid it (Tab) before switching, use Meta+Z to come back.
+In click-through, **V** and **Esc** go to the underlying app. If the toolbar
+is hidden, use the global shortcut, tray icon or `inkpane --on` to return.
+Switching to click-through also removes a board background and unfreezes the desktop.
 
-Why not press 1 again? In click-through the keyboard belongs to the app you are using,
-so Inkpane cannot hear ordinary keys. Only the global shortcut and the tray reach it.
+## Freeze, magnify and hide
 
-## Whiteboard and blackboard
+| Goal | Control | How to return |
+| --- | --- | --- |
+| Hold a desktop image still while you annotate it | **F2** from the transparent desktop | **F2** again or **Esc** |
+| Inspect small details | **F3** shows a 2× magnifier and freezes the desktop if needed | **F3** hides the lens. **F2** returns to live video |
+| Temporarily hide annotations | **F4** | **F4** again or begin drawing |
+| Dim everything outside a circle | **S**, then adjust the radius with the wheel | **S**, **Esc** or a drawing tool |
+| Point without leaving permanent marks | **K**, then drag | Release and let the trail fade |
 
-- **Ctrl+W** fills the screen with a whiteboard, **Ctrl+B** with a blackboard.
-- The same key again goes back to drawing over your desktop.
+Freezing captures a snapshot. Applications continue running behind it.
+Freeze and magnification need the same [capture support](#screenshots-dont-work)
+as screenshots.
 
-Your drawing stays when you switch. White ink on the whiteboard is shown black, and black
-ink on the blackboard is shown white, so nothing disappears; switch back and it has its
-own colour again. Closing Inkpane puts the board away: the next time starts over your
-desktop.
+### Whiteboard and blackboard
+
+Press **Ctrl+W** for white or **Ctrl+B** for black. Press the same shortcut
+again to see the desktop. Marks stay in place as you switch. Inkpane adjusts
+near-white or near-black hand-drawn marks for contrast on the board and
+restores their original colours over the desktop.
+
+### Tips for screen recordings
+
+Capture the entire display and make a short test recording. A recorder that
+captures only the application window can leave out the overlay. Hide the
+toolbar with **Tab** and use **K** to point without covering the next step
+with old marks. Enable `clicks = yes` under `[presentation]` for a brief ring
+on drawing clicks. Inkpane cannot see clicks passed through to other apps.
 
 ## Screenshots
 
-Press **Ctrl+S** (or click the camera at the right end of the toolbar), then:
+| Capture | How |
+| --- | --- |
+| A region | **Ctrl+S**, then drag a rectangle on one monitor |
+| A whole monitor | **Ctrl+S**, then click or press **Enter** |
+| The active monitor immediately | **Ctrl+Shift+S** |
+| Cancel a selection | **Esc** or right-click |
 
-- **drag** a rectangle to capture that area, or
-- **click** (or press **Enter**) to capture the whole monitor.
+The toolbar camera also starts selection from click-through. A click or a
+drag narrower or shorter than four logical pixels captures the **whole monitor**.
+Check the result before sharing it.
 
-Or press **Ctrl+Shift+S** to capture the whole active monitor immediately without
-entering selection mode.
+Inkpane includes visible annotations and leaves out its toolbar, hints,
+spotlight and laser trail. Your desktop may ask for capture permission.
+The overlay stays open afterwards.
 
-**Esc** or a right click cancels. The screenshot includes your drawing but none of
-Inkpane's own parts (toolbar, cursor ring, hints). By default it is saved as
-`Inkpane_2026-10-30_14-05-09.png` in `~/Pictures/Inkpane/` (your Pictures folder, in
-your language), copied to the clipboard so you can paste it straight into a chat or
-document, and a notification says where it went. The overlay stays open, so you can
-carry on drawing.
-
-The camera button also works from click-through: annotate, click through to set the
-app up, then click the camera.
-
-**The first time**, your desktop asks whether Inkpane may take screenshots. Inkpane lets
-go of the mouse and keyboard while it waits, so you can answer. Allow it once and it is
-remembered. In [settings](#settings), set `destination = clipboard` to skip saving
-a permanent file, or `destination = file` to leave the clipboard alone.
-
-## AI assistants (optional)
-
-An AI assistant such as Claude Code can use Inkpane too, through the separate
-`inkpane-mcp` server: point at things on your screen, explain on a whiteboard, or make
-tutorials. Everything about it is in [AI.md](AI.md).
+By default, Inkpane copies the PNG to the clipboard and saves a timestamped
+file in the `Inkpane` subfolder of your XDG Pictures directory, usually
+`~/Pictures/Inkpane/`. The notification tells you where the file went and
+whether copying succeeded. Change [screenshot settings](#settings) for
+clipboard-only or file-only output.
 
 ## The toolbar
 
-By default the toolbar floats near the top centre of each monitor. Controls
-wrap onto more rows when the screen is narrow. In the `[toolbar]` section, choose
-`layout = compact` for a shorter strip with multiple rows or `layout = vertical`
-for a column at the left. The grip moves the toolbar in any layout.
+Drag the dotted grip or a gap between buttons to reposition the toolbar.
+**Home** resets its position. **Tab** hides or shows it. Hover over a button
+for its shortcut if text support is installed.
 
-```
- grip │ cursor │ tools … │ fill │ colours … │ widths │ camera
-```
+The default layout wraps when space is tight. Choose `compact` for a shorter
+strip with multiple rows or `vertical` to start along the left edge.
 
-- Click a button to pick it; the current choices are highlighted.
-- Rest the pointer on a button for its name and keys.
-- **Drag the toolbar by the grip** (the six dots at its left end) to move it anywhere;
-  the space between the buttons works too.
-  It stays there after a restart. Press **Home** to reset its position.
-- It steps out of the way while you draw near it, and comes back when you let go.
-- **Tab** hides and shows it; you can also start with it hidden (see [Settings](#settings)).
-- **F1** shows a cheat sheet of every key; F1 or Esc hides it.
+### Several monitors
 
-## Several monitors
-
-Inkpane covers every monitor at once, each at its own scale.
-
-- What you draw belongs to the monitor you drew it on.
-- **Undo and redo** work on one monitor: the one with the keyboard focus, normally the
-  one you last clicked on.
-- **C** clears all monitors. **Shift+C** clears only the monitor under the pointer.
-- Colours, tools, the board and click-through apply to all monitors.
-- The toolbar is on every monitor, at the same place.
+Each display has its own drawing. Undo and redo act on the monitor with
+keyboard focus, which can differ from the one under the pointer. Tool,
+colour, width, toolbar position, board and click-through settings apply
+across displays. Save a screenshot before disconnecting a monitor if you
+need to keep its drawing.
 
 ## Settings
 
-The settings file is `~/.config/inkpane/inkpane.conf`. Inkpane writes it the first
-time it starts, with every setting and a comment explaining it. Edit it with any text
-editor, then press **F5** in drawing mode to reload. After changing the font,
-restart Inkpane (`inkpane --quit`, then start it again).
+Inkpane creates `~/.config/inkpane/inkpane.conf` on first launch. If you set
+`XDG_CONFIG_HOME`, look under `$XDG_CONFIG_HOME/inkpane/` instead.
+Edit the existing sections and press **F5** in drawing mode to reload.
+Restart Inkpane after changing the font.
+
+For example, these settings give you a vertical toolbar, a slower laser
+fade and clipboard-only screenshots.
+
+```ini
+[toolbar]
+layout = vertical
+
+[presentation]
+laser_fade_ms = 1500
+clicks = yes
+
+[screenshot]
+destination = clipboard
+```
+
+### Settings reference
+
+| Section | Key | Default | Accepted values |
+| --- | --- | --- | --- |
+| `[colors]` | `palette` | Eight colours | One to eight space-separated hex colours in quotes |
+| `[colors]` | `active` | Unset | Name of a palette in `[palettes]` |
+| `[colors]` | `start` | `1` | Starting palette slot, counting from 1 |
+| `[pen]` | `tool` | `pen` | Tool name, such as `arrow`, `marker` or `laser` |
+| `[pen]` | `width` | `6` | 1–64 logical pixels |
+| `[pen]` | `presets` | `"2 6 14"` | Three space-separated widths |
+| `[pen]` | `fill` | `no` | Start with solid shapes |
+| `[pen]` | `remember` | `no` | Restore the last tool and palette slot on startup |
+| `[pen]` | `pressure` | `yes` | Vary pen width with stylus pressure |
+| `[pen]` | `highlighter_opacity` | `0.35` | 0.01–1 |
+| `[presentation]` | `laser_fade_ms` | `900` | 100–10000 milliseconds |
+| `[presentation]` | `clicks` | `no` | Show a ring on drawing clicks |
+| `[toolbar]` | `visible` | `yes` | Show the toolbar on startup |
+| `[toolbar]` | `layout` | `auto` | `auto`, `compact`, `vertical` |
+| `[text]` | `font` | System default | Path to a font file |
+| `[screenshot]` | `folder` | Pictures/Inkpane | Directory for saved PNGs |
+| `[screenshot]` | `destination` | `both` | `both`, `clipboard`, `file` |
+
+### Palettes and shortcuts
+
+Use a named palette to switch several colours at once. A named palette
+overrides `palette` while it is active. This example also maps the pen to J.
 
 ```ini
 [colors]
-# Up to 8 colours, picked with Shift+1 .. Shift+8 and shown in the toolbar.
-palette = "#ed3333 #fa8c21 #fad926 #33c759 #3385fa #9e59e6 #ffffff #0d0d0d"
-# Colour selected at start: 1 is the first in the palette.
-start = 1
-# Choose a palette defined below by uncommenting the next line.
-# active = ocean
+active = slides
 
 [palettes]
-ocean = "#0077b6 #00b4d8 #90e0ef #03045e #ffbe0b #ffffff"
-
-[pen]
-# Width in logical pixels at start, and the toolbar's three width presets.
-width = 6
-presets = "2 6 14"
-# Tool at start: pen, line, arrow, highlighter, rectangle, diamond, ellipse, text,
-# marker, laser or eraser.
-tool = pen
-# Fill rectangles, diamonds and ellipses at start (F toggles it).
-fill = no
-# Restore the last tool and palette slot on startup.
-remember = no
-pressure = yes
-highlighter_opacity = 0.35
-
-[presentation]
-laser_fade_ms = 900
-clicks = no
+slides = "#ed3333 #fad926 #3385fa #ffffff"
 
 [shortcuts]
-# One letter per tool. Numbers stay unchanged.
-# pen = J
-
-[toolbar]
-# Show the toolbar at start (Tab toggles it). Drag it by the dots at its left end.
-visible = yes
-# auto wraps on narrow screens. Alternatives are compact and vertical.
-layout = auto
-
-[text]
-# Font file for text, step markers, tooltips and the F1 help. Empty: the desktop's
-# default sans-serif font. Text needs SDL3_ttf (package sdl3_ttf or libsdl3-ttf).
-font = ""
-
-[screenshot]
-# Folder for screenshots (Ctrl+S). Empty: Inkpane in your Pictures folder.
-folder = ""
-# both, clipboard or file
-destination = both
-
-[ai]
-# Optional MCP permissions. Input also requires desktop approval.
-# drawing = yes
-# screenshots = yes
-# save_screenshots = yes
-# clicking = no
-# pointer = no
-# keyboard = no
+pen = J
 ```
 
-- To switch colour sets, add named entries to `[palettes]`, set `active` under
-  `[colors]` to a name and press F5. Clear `active` to return to `palette`.
-- In `[shortcuts]`, assign one letter per tool. C, F, S and V are reserved.
-  To swap two tool letters, set both before reloading. Duplicate letters leave
-  the default bindings in place.
-- `laser_fade_ms` accepts 100 to 10000 milliseconds. `highlighter_opacity`
-  accepts 0.01 to 1. Use `remember = yes` to keep the last tool and palette slot.
-- Delete a line to get its default back; delete the file to get a fresh, fully
-  commented one.
-- A value Inkpane does not understand is reported (in the terminal, if you started it
-  from one) and the default is used instead.
-- Where you dragged the toolbar is kept separately in `~/.local/state/inkpane/state`,
-  so Inkpane never rewrites your settings file.
+Assign one letter per tool. **C**, **F**, **S** and **V** are reserved.
+To swap two letters, change both bindings before reloading. Invalid or
+duplicate assignments restore the default mapping. Number keys stay fixed.
+
+Inkpane stores toolbar position and remembered selections separately in
+`~/.local/state/inkpane/state` or `$XDG_STATE_HOME/inkpane/state`.
+For the optional `[ai]` section, see [AI permissions](AI.md#permissions).
 
 ## Controlling Inkpane from scripts
 
-The first `inkpane` you start stays running; running it again talks to that one:
+The first instance stays running. Later commands contact it over the session bus.
+For a script that needs a known state, use `--on` or `--off`.
 
-| Command | Does |
-|---|---|
-| `inkpane` | Starts Inkpane, or toggles drawing if it is already running |
-| `inkpane --toggle` | Same as Meta+Z |
-| `inkpane --on` | Start drawing (or back to drawing from click-through) |
-| `inkpane --off` | Close and clear |
-| `inkpane --tour` | Start the [tour](#the-tour) |
-| `inkpane --quit` | Quit Inkpane |
+| Command | Effect |
+| --- | --- |
+| `inkpane` | Start in the background, or toggle if already running |
+| `inkpane --toggle` | Follow the global shortcut behaviour |
+| `inkpane --on` | Start drawing or return from click-through |
+| `inkpane --off` | Close the overlay and clear the screen |
+| `inkpane --tour` | Start the guided tour |
+| `inkpane --doctor` | Report desktop support, dependencies and monitor scaling |
+| `inkpane --quit` | Exit the running application |
+| `inkpane --help` | Print the available commands |
 
-Starting Inkpane from the app menu while it is running also toggles drawing.
+If your desktop lacks the global shortcut portal, bind `inkpane --toggle`
+in the compositor configuration. Use the example for your desktop.
 
-On compositors without the global-shortcut portal (Sway, niri and others), and on
-Hyprland, bind `inkpane --toggle` to a key in the compositor's own config, for example
-in Sway:
+**Sway**
 
-```
+```text
 bindsym $mod+z exec inkpane --toggle
 ```
 
-or in niri's `binds { }` section:
+**niri** (inside the `binds` block)
 
-```
+```kdl
 Mod+Z { spawn "inkpane" "--toggle"; }
 ```
 
-or in Hyprland's `hyprland.conf`:
+**Hyprland**
 
-```
+```text
 bind = SUPER, Z, exec, inkpane --toggle
 ```
 
-## Tips for screen recordings
-
-- Any recorder captures Inkpane (OBS, Spectacle, Kooha, …): the drawing really is on
-  the screen, so there is nothing to configure.
-- The cursor ring and the toolbar are recorded too. Hide the toolbar with **Tab** for a
-  cleaner video; the keys still work.
-- Use **click-through** to show a step and then do it, without cutting the recording.
-- Use the **laser pointer** (**K**) or **spotlight** (**S**) to draw attention without
-  leaving marks to clean up afterwards.
-- **Step markers** plus short **text** labels make walkthroughs easy to follow.
-- The **whiteboard** (Ctrl+W) gives you a clean page to sketch on mid-recording, and
-  Ctrl+W again brings your desktop back with the drawing intact.
-- **Esc** wipes everything instantly between scenes.
-
 ## Troubleshooting
 
-Run `inkpane --doctor` to check SDL, layer-shell, fonts, PNG support, clipboard helpers, portals and monitor scaling. It does not take a screenshot.
+Start with `inkpane --doctor` in a terminal in your desktop session. It checks
+Wayland, layer-shell, SDL, PNG support, fonts, clipboard helpers, portals and
+monitor scaling without taking a screenshot.
 
 ### Meta+Z does nothing
 
-- Inkpane has to be **installed** (`scripts/install-user.sh` or the package): the desktop
-  only gives global shortcuts to apps with an installed `.desktop` file.
-- The first time, KDE shows a dialog to confirm the shortcut; check it was not dismissed.
-  You can also set it in System Settings → Shortcuts → Inkpane.
-- On desktops without the global-shortcut portal, bind `inkpane --toggle` yourself (see
-  [Controlling Inkpane from scripts](#controlling-inkpane-from-scripts)). The tray icon
-  always works.
+Try `inkpane --on`. If it works, check that the launcher is installed and
+look for a shortcut approval prompt. On KDE, check **System Settings →
+Shortcuts → Inkpane**. If the shortcut portal is unavailable, use a
+[manual binding](#controlling-inkpane-from-scripts).
 
 ### Text tools do nothing
 
-Text, step markers, tooltips and the F1 help need **SDL3_ttf**, which is a separate
-package. Inkpane tells you once with a notification. Install it and restart Inkpane:
+Install SDL3_ttf and fontconfig, then restart Inkpane. On Arch, the packages
+are `sdl3_ttf` and `fontconfig`. If `fc-match sans-serif` cannot find a usable
+font, set `font` in `[text]` to a readable TrueType or OpenType file.
 
-- Arch: `sudo pacman -S sdl3_ttf`
-- Debian / Ubuntu: `sudo apt install libsdl3-ttf0` (name may vary by release)
-- Fedora: `sudo dnf install SDL3_ttf`
+### The overlay does not appear
 
-Inkpane finds your desktop's default font through fontconfig. To use another, set
-`font =` in the settings to the path of a `.ttf` or `.otf` file.
-
-### "Needs a Wayland session" or the overlay does not appear
-
-Inkpane needs a Wayland desktop with the layer-shell protocol: KDE Plasma, Hyprland,
-Sway, niri, COSMIC and others. GNOME and X11 sessions do not have it yet.
+Check that you are in a Wayland session on a compositor that supports
+layer-shell. See the [desktop requirements](README.md#requirements).
+Running `inkpane` alone on first launch only starts the background process.
 
 ### Screenshots don't work
 
-- "Screenshots need SDL 3.4": Inkpane reads and writes PNG through SDL 3.4 or
-  SDL3_image. Update SDL3, or install SDL3_image, and restart Inkpane.
-- Nothing happens, or "Timed out waiting for the desktop portal": the desktop's
-  permission dialog may be waiting behind another window. Allow it and try again.
-- Pasting gives nothing: install `wl-clipboard`; Inkpane then copies through `wl-copy`,
-  which works more reliably than its own clipboard.
+Check PNG support and the screenshot portal separately in the diagnostic
+output. For PNG support, install SDL 3.4 or later or SDL3_image, then restart.
+For portal timeouts, look for a pending desktop permission dialog.
+If files save but copying fails, check `destination` and install `wl-clipboard`.
 
 ### No tray icon
 
-The tray uses the StatusNotifierItem standard. KDE shows it out of the box; on Sway or
-Hyprland you need a bar with a tray, such as Waybar. Inkpane works without a tray
-anyway: use Meta+Z or `inkpane --toggle`, and `inkpane --tour` for the tour.
+Use a panel with a StatusNotifierItem tray, such as Waybar. You can also
+operate Inkpane entirely through the [command line](#controlling-inkpane-from-scripts).
 
-### Where are the error messages?
+### Settings are ignored
 
-Errors that need your attention appear as desktop notifications. Start Inkpane from a
-terminal (`inkpane --quit; inkpane`) to see everything it reports, including settings
-it could not read.
+Finish your current edit and press **F5**. To see configuration warnings,
+save anything you need, run `inkpane --quit`, then start `inkpane --on` in
+a terminal. Quitting discards the current drawing and its undo history.
