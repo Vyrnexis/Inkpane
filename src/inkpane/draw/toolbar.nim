@@ -10,21 +10,10 @@ import render, scene
 # toolbar needs no font and no image files. The mesh is rebuilt only when what the
 # toolbar shows (tool, colour, width, fill, hovered button) changes.
 
-type
-  ToolKey* = object
-    tool*: Tool
-    digit*: int     # number key, by position; -1 for none
-    letter*: char
+import keys
+export keys
 
 const
-  # Excalidraw's layout, in toolbar order. The key handling reads it too.
-  ToolOrder* = [
-    ToolKey(tool: Rectangle, digit: 2, letter: 'R'), ToolKey(tool: Diamond, digit: 3, letter: 'D'),
-    ToolKey(tool: Ellipse, digit: 4, letter: 'O'), ToolKey(tool: Arrow, digit: 5, letter: 'A'),
-    ToolKey(tool: Line, digit: 6, letter: 'L'), ToolKey(tool: Pen, digit: 7, letter: 'P'),
-    ToolKey(tool: Text, digit: 8, letter: 'T'), ToolKey(tool: Highlighter, digit: 9, letter: 'H'),
-    ToolKey(tool: Marker, digit: -1, letter: 'N'), ToolKey(tool: Laser, digit: -1, letter: 'K'),
-    ToolKey(tool: Eraser, digit: 0, letter: 'E')]
   ToolNames: array[Tool, string] = ["Pen", "Line", "Arrow", "Highlighter", "Rectangle",
     "Diamond", "Ellipse", "Text", "Step marker", "Laser pointer", "Eraser"]
 
@@ -75,6 +64,9 @@ type
     place: FPoint              # offset from the default spot
     pixelSize: float32
     presets: array[3, float32]
+    palette: seq[FColor]
+    arrangement: string
+    shortcuts: array[Tool, char]
     mesh: Mesh
     shown: ToolbarState
     built: bool
@@ -89,7 +81,7 @@ proc center(rect: FRect): FPoint =
 # Layout
 ############################
 
-proc layout(toolbar: var Toolbar, screen, place: FPoint, colors: int) =
+proc arrange(toolbar: var Toolbar, screen, place: FPoint, colors: int) =
   toolbar.buttons.setLen(0)
   toolbar.separators.setLen(0)
   toolbar.screen = screen
@@ -116,10 +108,29 @@ proc layout(toolbar: var Toolbar, screen, place: FPoint, colors: int) =
     add(WidthButton, i, ButtonSize)
   separate()
   add(CaptureButton, 0, ButtonSize)
-  let width = x + Padding
-  let height = ButtonSize + 2 * Padding
+  var width = x + Padding
+  var height = ButtonSize + 2 * Padding
+  let vertical = toolbar.arrangement == "vertical"
+  if width > screen.x or toolbar.arrangement != "auto":
+    # Keep every control reachable. Flow top-to-bottom in vertical mode.
+    toolbar.separators.setLen(0)
+    let n = toolbar.buttons.len
+    let across = max(1, int((screen.x - 2 * Padding) / ButtonSize))
+    let down = max(1, int((screen.y - 2 * Padding) / ButtonSize))
+    let preferred = if vertical: down else: min(across, (n + 1) div 2)
+    let minSpan = (n - 1) div (if vertical: across else: down) + 1
+    let span = min(n, max(preferred, minSpan))
+    let depth = (n - 1) div span + 1
+    width = 2 * Padding + float32(if vertical: depth else: span) * ButtonSize
+    height = 2 * Padding + float32(if vertical: span else: depth) * ButtonSize
+    for i, button in toolbar.buttons.mpairs:
+      let col = if vertical: i div span else: i mod span
+      let row = if vertical: i mod span else: i div span
+      button.rect = FRect(x: Padding + float32(col) * ButtonSize,
+                          y: Padding + float32(row) * ButtonSize, w: ButtonSize, h: ButtonSize)
   # Whole pixels keep the key letters crisp; clamped so a drag never loses it off screen.
-  let left = clamp(round((screen.x - width) / 2 + place.x), 0, max(screen.x - width, 0))
+  let origin = if vertical: Padding else: (screen.x - width) / 2
+  let left = clamp(round(origin + place.x), 0, max(screen.x - width, 0))
   let top = clamp(round(TopMargin + place.y), 0, max(screen.y - height, 0))
   for button in toolbar.buttons.mitems:
     button.rect.x += left
@@ -131,7 +142,9 @@ proc layout(toolbar: var Toolbar, screen, place: FPoint, colors: int) =
 proc offset*(toolbar: Toolbar): FPoint =
   ## Where the toolbar really is, as an offset from its default spot (a drag past the
   ## screen edge is clamped, so this can differ from the place it was given).
-  FPoint(x: toolbar.bounds.x - round((toolbar.screen.x - toolbar.bounds.w) / 2),
+  let origin = if toolbar.arrangement == "vertical": Padding
+               else: round((toolbar.screen.x - toolbar.bounds.w) / 2)
+  FPoint(x: toolbar.bounds.x - origin,
          y: toolbar.bounds.y - TopMargin)
 
 proc label*(toolbar: Toolbar, button: Button): string =
@@ -140,7 +153,7 @@ proc label*(toolbar: Toolbar, button: Button): string =
   of GripButton: "Drag to move"
   of PassButton: "Click-through   V · 1"
   of ToolButton:
-    let key = ToolOrder[button.index]
+    let key = ToolOrder[button.index].boundKey(toolbar.shortcuts)
     ToolNames[key.tool] & "   " & $key.letter & (if key.digit >= 0: " · " & $key.digit else: "")
   of FillButton: "Fill shapes   F"
   of ColorButton: "Colour   Shift+" & $(button.index + 1)
@@ -238,18 +251,29 @@ proc addLetter(mesh: var Mesh, letter: char, topLeft: FPoint) =
     H = 4'f32     # half height
   let strokes: seq[seq[(float32, float32)]] = case letter
     of 'A': @[@[(0'f32, 2'f32), (0, 0), (1, 0), (1, 2)], @[(0'f32, 1'f32), (1, 1)]]
+    of 'B': @[@[(0'f32, 0'f32), (1, 0), (1, 1), (0, 1), (1, 1), (1, 2), (0, 2), (0, 0)]]
     of 'D': @[@[(0'f32, 0'f32), (0.75, 0), (1, 0.5), (1, 1.5), (0.75, 2), (0, 2), (0, 0)]]
     of 'E': @[@[(1'f32, 0'f32), (0, 0), (0, 2), (1, 2)], @[(0'f32, 1'f32), (0.75, 1)]]
     of 'F': @[@[(1'f32, 0'f32), (0, 0), (0, 2)], @[(0'f32, 1'f32), (0.75, 1)]]
+    of 'G': @[@[(1'f32, 0'f32), (0, 0), (0, 2), (1, 2), (1, 1), (0.5, 1)]]
     of 'H': @[@[(0'f32, 0'f32), (0, 2)], @[(1'f32, 0'f32), (1, 2)], @[(0'f32, 1'f32), (1, 1)]]
+    of 'I': @[@[(0'f32, 0'f32), (1, 0)], @[(0.5'f32, 0'f32), (0.5, 2)], @[(0'f32, 2'f32), (1, 2)]]
+    of 'J': @[@[(0'f32, 0'f32), (1, 0), (1, 2), (0, 2), (0, 1.5)]]
     of 'K': @[@[(0'f32, 0'f32), (0, 2)], @[(1'f32, 0'f32), (0, 1), (1, 2)]]
     of 'L': @[@[(0'f32, 0'f32), (0, 2), (1, 2)]]
+    of 'M': @[@[(0'f32, 2'f32), (0, 0), (0.5, 1), (1, 0), (1, 2)]]
     of 'N': @[@[(0'f32, 2'f32), (0, 0), (1, 2), (1, 0)]]
     of 'O': @[@[(0'f32, 0'f32), (1, 0), (1, 2), (0, 2), (0, 0)]]
     of 'P': @[@[(0'f32, 2'f32), (0, 0), (1, 0), (1, 1), (0, 1)]]
+    of 'Q': @[@[(0'f32, 0'f32), (1, 0), (1, 2), (0, 2), (0, 0)], @[(0.5'f32, 1.5'f32), (1, 2)]]
     of 'R': @[@[(0'f32, 2'f32), (0, 0), (1, 0), (1, 1), (0, 1)], @[(0.5'f32, 1'f32), (1, 2)]]
     of 'T': @[@[(0'f32, 0'f32), (1, 0)], @[(0.5'f32, 0'f32), (0.5, 2)]]
+    of 'U': @[@[(0'f32, 0'f32), (0, 2), (1, 2), (1, 0)]]
     of 'V': @[@[(0'f32, 0'f32), (0.5, 2), (1, 0)]]
+    of 'W': @[@[(0'f32, 0'f32), (0, 2), (0.5, 1), (1, 2), (1, 0)]]
+    of 'X': @[@[(0'f32, 0'f32), (1, 2)], @[(1'f32, 0'f32), (0, 2)]]
+    of 'Y': @[@[(0'f32, 0'f32), (0.5, 1), (1, 0)], @[(0.5'f32, 1'f32), (0.5, 2)]]
+    of 'Z': @[@[(0'f32, 0'f32), (1, 0), (0, 2), (1, 2)]]
     else: @[]
   for stroke in strokes:
     var path: seq[FPoint]
@@ -295,7 +319,7 @@ proc build(toolbar: var Toolbar, state: ToolbarState, palette: openArray[FColor]
          (0.14, 0.12), (0.62, 0.1), (-0.45, -0.9)])
       mesh.addLetter('V', FPoint(x: c.x + 9.5, y: c.y + 3.5))
     of ToolButton:
-      let key = ToolOrder[button.index]
+      let key = ToolOrder[button.index].boundKey(toolbar.shortcuts)
       mesh.addIcon(key.tool, FPoint(x: c.x - 1.5, y: c.y - 1.5))
       mesh.addLetter(key.letter, FPoint(x: c.x + 9.5, y: c.y + 3.5))  # on pixel centres: crisp at 100 %
     of FillButton:
@@ -327,11 +351,18 @@ proc build(toolbar: var Toolbar, state: ToolbarState, palette: openArray[FColor]
   toolbar.built = true
 
 proc update*(toolbar: var Toolbar, screen, place: FPoint, pixelSize: float32,
-    state: ToolbarState, palette: openArray[FColor], presets: array[3, float32]) =
+    state: ToolbarState, palette: openArray[FColor], presets: array[3, float32],
+    layout = "auto", shortcuts: array[Tool, char] = default(array[Tool, char])) =
   ## Lays out and rebuilds only what changed since the last frame.
-  toolbar.presets = presets
-  if screen != toolbar.screen or place != toolbar.place or toolbar.buttons.len == 0:
-    toolbar.layout(screen, place, palette.len)
+  if screen != toolbar.screen or place != toolbar.place or layout != toolbar.arrangement or
+      toolbar.palette.len != palette.len or toolbar.buttons.len == 0:
+    toolbar.arrangement = layout
+    toolbar.arrange(screen, place, palette.len)
+    toolbar.built = false
+  if toolbar.shortcuts != shortcuts or toolbar.palette != palette or toolbar.presets != presets:
+    toolbar.shortcuts = shortcuts
+    toolbar.palette = @palette
+    toolbar.presets = presets
     toolbar.built = false
   if pixelSize != toolbar.pixelSize:
     toolbar.pixelSize = pixelSize

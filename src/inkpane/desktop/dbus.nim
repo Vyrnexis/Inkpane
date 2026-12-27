@@ -47,8 +47,9 @@ proc uniqueName*(): string =
 
 proc pump*() =
   ## Dispatch pending D-Bus traffic without blocking (called from the SDL loop).
-  while g_main_context_iteration(nil, 0) != 0:
-    discard
+  for _ in 0 ..< 16:
+    # SDL consumes the Wayland fd after dispatch. Never wait for it to drain here.
+    if g_main_context_iteration(nil, 0) == 0: break
 
 proc wait*() =
   ## Sleep until a GLib source (D-Bus, a watched fd, a signal) has work, then dispatch it.

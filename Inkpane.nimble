@@ -1,6 +1,6 @@
 # Package
 
-version       = "0.4.0"
+version       = "0.7.0"
 author        = "Vyrnexis"
 description   = "Draw on your screen through a transparent Wayland overlay"
 license       = "GPL-3.0-or-later"
@@ -40,8 +40,7 @@ task Protocols, "Regenerate the Wayland protocol code with wayland-scanner":
 task test, "Run the unit and MCP smoke tests":
   mkDir("bin")
   # test_mcp talks to the real inkpane-mcp over stdio (nothing it runs needs D-Bus).
-  if not fileExists("bin/inkpane-mcp"):
-    exec "nim c --out:bin/inkpane-mcp src/inkpane_mcp.nim"
+  exec "nim c --out:bin/inkpane-mcp src/inkpane_mcp.nim"
   for file in listFiles("tests"):
     if file.split('/')[^1].startsWith("test_") and file.endsWith(".nim"):
       exec "nim c -r --path:src --hints:off --outdir:nimcache/tests " & file

@@ -22,6 +22,7 @@ type
   Mesh* = object
     vertices: seq[Vertex]
     indices: seq[cint]
+    labels: seq[tuple[index, stop: int]]  # insert each text texture after these indices
     revision: int   # scene revision the mesh was built from
     item: int       # item being extended (the last one tessellated)
     point: int      # points of that pen item already tessellated
@@ -33,6 +34,7 @@ type
 proc clear*(mesh: var Mesh) =
   mesh.vertices.setLen(0)
   mesh.indices.setLen(0)
+  mesh.labels.setLen(0)
 
 proc onBackground*(color, background: FColor): FColor =
   ## Auto-contrast: a colour that would vanish on a board (white on white, black on
@@ -95,7 +97,7 @@ proc addDisc*(mesh: var Mesh, center: FPoint, radius: float32, color: FColor) =
     let b = base + 1 + cint(((i + 1) mod segments) * 2)
     mesh.indices.add([base, a, b, a, a + 1, b, a + 1, b + 1, b])
 
-proc addSegment*(mesh: var Mesh, a, b: FPoint, radius: float32, color: FColor) =
+proc segment(mesh: var Mesh, a, b: FPoint, radius, endRadius: float32, color: FColor) =
   let dx = b.x - a.x
   let dy = b.y - a.y
   let span = length(dx, dy)
@@ -108,13 +110,18 @@ proc addSegment*(mesh: var Mesh, a, b: FPoint, radius: float32, color: FColor) =
   let half = mesh.fringe / 2
   let edge = transparent(color)
   let base = cint(mesh.vertices.len)
-  for (offset, c) in [(radius + half, edge), (max(radius - half, 0), color),
-                      (-max(radius - half, 0), color), (-radius - half, edge)]:
-    mesh.vertices.add(Vertex(position: FPoint(x: a.x + nx * offset, y: a.y + ny * offset), color: c))
-    mesh.vertices.add(Vertex(position: FPoint(x: b.x + nx * offset, y: b.y + ny * offset), color: c))
+  for (sign, outside) in [(1'f32, true), (1'f32, false), (-1'f32, false), (-1'f32, true)]:
+    for (p, r) in [(a, radius), (b, endRadius)]:
+      let offset = sign * (if outside: r + half else: max(r - half, 0))
+      mesh.vertices.add(Vertex(position: FPoint(x: p.x + nx * offset, y: p.y + ny * offset),
+        color: (if outside: edge else: color)))
   for strip in 0 .. 2:
     let s = base + cint(strip * 2)
     mesh.indices.add([s, s + 1, s + 2, s + 1, s + 3, s + 2])
+
+proc addSegment*(mesh: var Mesh, a, b: FPoint, radius: float32, color: FColor) =
+  ## Append a straight, constant-width stroke without end caps.
+  mesh.segment(a, b, radius, radius, color)
 
 proc needsJoint(mesh: Mesh, a, b, c: FPoint, radius: float32): bool =
   ## Whether the bend at `b` opens a gap of half a pixel or more on its outer side.
@@ -124,24 +131,25 @@ proc needsJoint(mesh: Mesh, a, b, c: FPoint, radius: float32): bool =
   radius * turn > mesh.fringe / 2
 
 proc addPath*(mesh: var Mesh, path: openArray[FPoint], width: float32, color: FColor,
-    first = 0) =
+    first = 0, pressure: openArray[float32] = []) =
   ## Tessellates path[first ..]. Continuing a path (first > 0) must follow the call that
   ## added its earlier points: the end cap left then is replaced, since that end is now
   ## a bend.
-  let radius = width / 2
+  template radius(i: int): float32 =
+    width / 2 * (if pressure.len == 0: 1'f32 else: pressure[i])
   if first > 0:
     mesh.vertices.setLen(mesh.capVertex)
     mesh.indices.setLen(mesh.capIndex)
   elif path.len > 0:
-    mesh.addDisc(path[0], radius, color)   # start cap
+    mesh.addDisc(path[0], radius(0), color)   # start cap
   for i in max(first, 1) .. path.high:
-    if i >= 2 and mesh.needsJoint(path[i - 2], path[i - 1], path[i], radius):
-      mesh.addDisc(path[i - 1], radius, color)
-    mesh.addSegment(path[i - 1], path[i], radius, color)
+    if i >= 2 and mesh.needsJoint(path[i - 2], path[i - 1], path[i], radius(i - 1)):
+      mesh.addDisc(path[i - 1], radius(i - 1), color)
+    mesh.segment(path[i - 1], path[i], radius(i - 1), radius(i), color)
   mesh.capVertex = mesh.vertices.len
   mesh.capIndex = mesh.indices.len
   if path.len > 1:
-    mesh.addDisc(path[^1], radius, color)  # end cap
+    mesh.addDisc(path[^1], radius(path.high), color)  # end cap
 
 proc addTaperedPath*(mesh: var Mesh, points: openArray[FPoint], radii: openArray[float32],
     colors: openArray[FColor]) =
@@ -297,12 +305,14 @@ proc update*(mesh: var Mesh, scene: Scene) =
   while mesh.item < count:
     template item: untyped = scene.items[mesh.item]
     if item.kind == Pen:
-      mesh.addPath(item.points, item.width, item.shown(mesh.background), mesh.point)
+      mesh.addPath(item.points, item.width, item.shown(mesh.background), mesh.point, item.pressure)
       mesh.point = item.points.len
       if scene.drawing and mesh.item == scene.items.high:
         break   # this pen stroke is still growing
     else:
       mesh.addShape(item)
+      if item.kind in Placed:
+        mesh.labels.add((mesh.item, mesh.indices.len))
     inc mesh.item
     mesh.point = 0
 
@@ -318,6 +328,20 @@ proc drawActiveShape*(renderer: Renderer, cached: Mesh, scene: Scene) =
     var mesh = Mesh(pixel: cached.pixel, background: cached.background)
     mesh.addShape(scene.items[^1])
     renderer.draw(mesh)
+
+proc drawScene*(renderer: Renderer, mesh: Mesh, scene: Scene, drawLabel: proc(index: int)) =
+  ## Preserve item order by splitting geometry only at text and marker textures.
+  var first = 0
+  template drawUntil(stop: int) =
+    if stop > first:
+      discard renderer.renderGeometry(nil, mesh.vertices, mesh.indices.toOpenArray(first, stop - 1))
+      first = stop
+  for label in mesh.labels:
+    drawUntil(label.stop)
+    drawLabel(label.index)
+  drawUntil(mesh.indices.len)
+  renderer.drawActiveShape(mesh, scene)
+  if scene.editingText: drawLabel(scene.items.high)
 
 proc drawRing*(renderer: Renderer, center: FPoint, radius: float32, thickness: float32, color: FColor) =
   ## Hollow circle used for the cursor preview.

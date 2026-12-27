@@ -98,7 +98,7 @@ proc newOptions*(token: string): GVariantBuilder =
     result.addString("handle_token", token)
 
 proc portalRequest*(interfaceName, methodName: string, timeoutSeconds: int,
-    buildParameters: proc(token: string): GVariant): GVariant =
+    buildParameters: proc(token: string): GVariant, keepWaiting: proc(): bool = nil): GVariant =
   # Returns the a{sv} results of a successful request; the caller must unref them.
   ensureSubscribed()
   let token = newToken()
@@ -139,11 +139,12 @@ proc portalRequest*(interfaceName, methodName: string, timeoutSeconds: int,
         else:
           g_variant_unref(response.results)
           raise newException(PortalError, methodName & " was rejected by the desktop portal.")
-    if timedOut:
+    if timedOut or (keepWaiting != nil and not keepWaiting()):
       try:   # take down any dialog the request left on screen
         g_variant_unref(call(PortalBusName, handlePath, RequestInterface, "Close"))
       except DBusError:
         discard
+      if not timedOut: raise newException(PortalError, "Capture interrupted by another request.")
       raise newException(PortalError, "Timed out waiting for the desktop portal.")
     discard g_main_context_iteration(nil, 1)
 
@@ -151,15 +152,23 @@ proc portalRequest*(interfaceName, methodName: string, timeoutSeconds: int,
 # GlobalShortcuts
 ############################
 
-proc globalShortcutsAvailable*(): bool =
+proc available(iface: string): bool =
   ensureSubscribed()
   try:
     let reply = call(PortalBusName, PortalObjectPath, "org.freedesktop.DBus.Properties", "Get",
-      g_variant_new("(ss)", GlobalShortcutsInterface.cstring, "version".cstring))
+      g_variant_new("(ss)", iface.cstring, "version".cstring))
     g_variant_unref(reply)
     true
   except DBusError:
     false
+
+proc globalShortcutsAvailable*(): bool =
+  ## Check shortcut support without asking for permission.
+  available(GlobalShortcutsInterface)
+
+proc screenshotAvailable*(): bool =
+  ## Check capture support without taking a screenshot.
+  available(ScreenshotInterface)
 
 proc closeSession*(handle: string) =
   try:
@@ -244,14 +253,14 @@ proc decodeFileUri*(address: string): string =
       result.add(address[i])
       inc i
 
-proc takeScreenshot*(): string =
+proc takeScreenshot*(keepWaiting: proc(): bool = nil): string =
   ## Screenshot of the whole desktop, without a dialog; returns the PNG's path. The
   ## portal writes the file and the caller owns it from then on.
   let results = portalRequest(ScreenshotInterface, "Screenshot", ScreenshotTimeoutSeconds,
     proc(token: string): GVariant =
       let options = newOptions(token)
       g_variant_builder_add(options, "{sv}", "interactive".cstring, g_variant_new_boolean(0))
-      g_variant_new("(s@a{sv})", "".cstring, options.finish()))
+      g_variant_new("(s@a{sv})", "".cstring, options.finish()), keepWaiting)
   let uriValue = g_variant_lookup_value(results, "uri", variantType("s"))
   g_variant_unref(results)
   if uriValue.isNil:

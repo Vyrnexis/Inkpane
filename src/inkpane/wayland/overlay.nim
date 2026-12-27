@@ -31,6 +31,7 @@ type
     laserTrail*: seq[LaserPoint]
     pointer*: FPoint
     pointerInside*: bool
+    frozen*: Texture
     dirty*: bool
 
   OverlayError* = object of CatchableError
@@ -128,6 +129,7 @@ proc waylandFd*(): cint =
   displayFd(getGlobalProperties().getPointerProperty(PROP_GLOBAL_VIDEO_WAYLAND_WL_DISPLAY_POINTER, nil))
 
 proc close*(overlay: Overlay) =
+  overlay.frozen = nil  # renderer owns the texture
   if overlay.renderer != nil:
     destroyRenderer(overlay.renderer)
     overlay.renderer = nil
@@ -183,9 +185,21 @@ proc syncOverlays*(current: var seq[Overlay]) =
         created.updateRenderScale()
         next.add(created)
       except OverlayError:
-        discard
+        stderr.writeLine("inkpane: cannot add monitor: ", getCurrentExceptionMsg())
 
   for i, overlay in current:
     if not kept[i]:
       overlay.close()
   current = move(next)
+
+proc refreshSize*(overlay: Overlay): bool =
+  ## SDL does not resize custom-role surfaces on subsequent layer configure events.
+  let l = overlay.layer
+  if l.closed or l.width == 0 or l.height == 0: return
+  if overlay.width == float32(l.width) and overlay.height == float32(l.height): return
+  if overlay.window.setWindowSize(cint(l.width), cint(l.height)):
+    overlay.width = float32(l.width)
+    overlay.height = float32(l.height)
+    overlay.updateRenderScale()
+    overlay.dirty = true
+    return true

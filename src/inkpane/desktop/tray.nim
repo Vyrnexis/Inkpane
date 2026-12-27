@@ -21,7 +21,8 @@ const
   MenuSeparatorId = 2'i32
   MenuQuitId = 3'i32
   MenuTourId = 4'i32
-  MenuIds = [MenuToggleId, MenuTourId, MenuSeparatorId, MenuQuitId]
+  MenuStopInputId = 5'i32
+  MenuIds = [MenuToggleId, MenuStopInputId, MenuTourId, MenuSeparatorId, MenuQuitId]
 
   ItemXml = """
 <node>
@@ -114,6 +115,7 @@ type
     TrayToggle      # left click: same as the shortcut
     TrayStartStop   # menu item: does what its label says (Start / Stop Drawing)
     TrayTour
+    TrayStopInput
     TrayQuit
 
   Tray = object
@@ -186,6 +188,8 @@ proc menuItemProperties(id: int32): GVariant =
   of MenuToggleId:
     put("label", g_variant_new_string((if tray.drawing: "Stop Drawing" else: "Start Drawing").cstring))
     put("icon-name", g_variant_new_string((if tray.drawing: "process-stop" else: "draw-freehand").cstring))
+  of MenuStopInputId:
+    put("label", g_variant_new_string("Stop AI input"))
   of MenuTourId:
     put("label", g_variant_new_string("Take the Tour"))
     put("icon-name", g_variant_new_string("help-contents"))
@@ -223,6 +227,7 @@ proc handleMenuEvent(id: int32, eventId: string) =
   if eventId == "clicked":
     case id
     of MenuToggleId: tray.actions.add(TrayStartStop)
+    of MenuStopInputId: tray.actions.add(TrayStopInput)
     of MenuTourId: tray.actions.add(TrayTour)
     of MenuQuitId: tray.actions.add(TrayQuit)
     else: discard

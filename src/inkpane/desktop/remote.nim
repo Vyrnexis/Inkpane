@@ -15,7 +15,6 @@ const
   RemoteInterface = "org.freedesktop.portal.RemoteDesktop"
   CastInterface = "org.freedesktop.portal.ScreenCast"
   StartTimeoutSeconds = 120   # the user may be reading the permission dialog
-  KeyboardAndPointer = 3'u32
   Monitors = 1'u32
 
   ButtonCodes* = [("left", 0x110'i32), ("right", 0x111'i32), ("middle", 0x112'i32)]   # evdev
@@ -23,41 +22,54 @@ const
 type
   CastStream* = object
     node*: uint32
+    positioned*: bool
     x*, y*, w*, h*: int   # the monitor it shows, in logical px
 
   RemoteSession* = ref object
     handle: string
     streams*: seq[CastStream]
 
-proc lookupPair(dict: GVariant, key: string): (int, int) =
+proc lookupPair(dict: GVariant, key: string): (int, int, bool) =
   let value = g_variant_lookup_value(dict, key.cstring, variantType("(ii)"))
   if value.isNil:
     return
   var a, b: int32
   g_variant_get(value, "(ii)", addr a, addr b)
   g_variant_unref(value)
-  (int(a), int(b))
+  (int(a), int(b), true)
 
 proc close*(session: RemoteSession) =
   closeSession(session.handle)
 
-proc start*(): RemoteSession =
-  ## Asks the desktop for pointer and keyboard control of every monitor; may show its
+proc streamFor*(streams: openArray[CastStream], x, y: int): CastStream =
+  ## Portal order and SDL order need not agree, and users may share a subset.
+  var matches = 0
+  for stream in streams:
+    if stream.positioned and stream.x == x and stream.y == y:
+      inc matches
+      result = stream
+  if matches != 1 or result.w <= 0 or result.h <= 0:
+    raise newException(PortalError, "Cannot uniquely identify the shared monitor.")
+
+proc start*(pointerInput, keyboard: bool): RemoteSession =
+  ## Asks the desktop for only the enabled device classes. May show its
   ## permission dialog. Raises PortalError when refused.
+  let devices = uint32(ord(keyboard) + 2 * ord(pointerInput))
   let handle = createSession(RemoteInterface, StartTimeoutSeconds)
   result = RemoteSession(handle: handle)
   try:
     g_variant_unref(portalRequest(RemoteInterface, "SelectDevices", StartTimeoutSeconds,
       proc(token: string): GVariant =
         let options = newOptions(token)
-        g_variant_builder_add(options, "{sv}", "types".cstring, g_variant_new_uint32(KeyboardAndPointer))
+        g_variant_builder_add(options, "{sv}", "types".cstring, g_variant_new_uint32(devices))
         g_variant_new("(o@a{sv})", handle.cstring, options.finish())))
-    g_variant_unref(portalRequest(CastInterface, "SelectSources", StartTimeoutSeconds,
-      proc(token: string): GVariant =
-        let options = newOptions(token)
-        g_variant_builder_add(options, "{sv}", "types".cstring, g_variant_new_uint32(Monitors))
-        g_variant_builder_add(options, "{sv}", "multiple".cstring, g_variant_new_boolean(1))
-        g_variant_new("(o@a{sv})", handle.cstring, options.finish())))
+    if pointerInput:
+      g_variant_unref(portalRequest(CastInterface, "SelectSources", StartTimeoutSeconds,
+        proc(token: string): GVariant =
+          let options = newOptions(token)
+          g_variant_builder_add(options, "{sv}", "types".cstring, g_variant_new_uint32(Monitors))
+          g_variant_builder_add(options, "{sv}", "multiple".cstring, g_variant_new_boolean(1))
+          g_variant_new("(o@a{sv})", handle.cstring, options.finish())))
     let started = portalRequest(RemoteInterface, "Start", StartTimeoutSeconds,
       proc(token: string): GVariant =
         g_variant_new("(os@a{sv})", handle.cstring, "".cstring, newOptions(token).finish()))
@@ -68,13 +80,13 @@ proc start*(): RemoteSession =
         let stream = g_variant_get_child_value(streams, i)
         let node = g_variant_get_child_value(stream, 0)
         let props = g_variant_get_child_value(stream, 1)
-        let (x, y) = props.lookupPair("position")
-        let (w, h) = props.lookupPair("size")
-        result.streams.add(CastStream(node: g_variant_get_uint32(node), x: x, y: y, w: w, h: h))
+        let (x, y, positioned) = props.lookupPair("position")
+        let (w, h, _) = props.lookupPair("size")
+        result.streams.add(CastStream(positioned: positioned, node: g_variant_get_uint32(node), x: x, y: y, w: w, h: h))
         for part in [node, props, stream]:
           g_variant_unref(part)
       g_variant_unref(streams)
-    if result.streams.len == 0:
+    if pointerInput and result.streams.len == 0:
       raise newException(PortalError, "The desktop shared no monitor, so pointer positions can't be given.")
   except CatchableError:
     result.close()

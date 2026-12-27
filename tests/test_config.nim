@@ -100,3 +100,50 @@ suite "loadSettings":
     markShortcutNoticeShown()
     check shortcutNoticeShown()
     check loadToolbarPlace() == FPoint(x: 12.5, y: -3)
+
+  test "presets and nonfinite widths are rejected as a whole":
+    writeConfig("[pen]\nwidth = nan\npresets = 9 10 invalid\nhighlighter_opacity = inf")
+    let s = loadSettings()
+    check s.width == 6
+    check s.presets == [2'f32, 6, 14]
+    check s.highlighterOpacity == 0.35'f32
+
+  test "named palettes, key swaps, presentation and output settings":
+    writeConfig("""[colors]
+active = ocean
+[palettes]
+ocean = "#ff0000 #0000ff"
+[shortcuts]
+pen = a
+arrow = p
+[presentation]
+clicks = yes
+laser_fade_ms = 1200
+[toolbar]
+layout = vertical
+[screenshot]
+destination = clipboard
+[pen]
+pressure = no
+remember = yes
+highlighter_opacity = 0.45""")
+    let s = loadSettings()
+    check s.palette == @[parseColor("#ff0000"), parseColor("#0000ff")]
+    check s.shortcuts[Pen] == 'A'
+    check s.shortcuts[Arrow] == 'P'
+    check s.laserFadeMs == 1200 and s.clicks
+    check s.toolbarLayout == "vertical"
+    check s.destination == "clipboard"
+    check not s.pressure
+    check s.highlighterOpacity == 0.45'f32
+    saveSelection(s, Text, s.palette[1])
+    check loadSettings().tool == Text
+    check loadSettings().color == 1
+    writeConfig("[pen]\nremember = no")
+    check loadSettings().tool == Pen
+    check loadSettings().color == 0
+
+  test "invalid shortcut mappings leave all defaults intact":
+    for letter in ["a", "c", "xx"]:
+      writeConfig("[shortcuts]\npen = " & letter)
+      check loadSettings().shortcuts[Pen] == '\0'

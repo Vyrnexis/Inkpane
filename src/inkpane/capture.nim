@@ -1,4 +1,4 @@
-import std/[dynlib, os, posix, strutils]
+import std/[dynlib, os, posix, strutils, tempfiles, math, algorithm]
 
 import spawn
 
@@ -11,6 +11,7 @@ import sdl3
 
 type
   Monitor* = object
+    displayId*: DisplayID
     name*: string
     bounds*: Rect   # logical px, in desktop coordinates
     scale*: float32 = 1.0   # pixels per logical px (content scale)
@@ -50,13 +51,27 @@ proc monitors*(): seq[Monitor] =
       let name = getDisplayName(displays[i])
       var scale = float32(getDisplayContentScale(displays[i]))
       if scale <= 0: scale = 1.0
-      result.add(Monitor(name: if name.isNil: "Monitor " & $(i + 1) else: $name,
+      result.add(Monitor(displayId: displays[i], name: if name.isNil: "Monitor " & $(i + 1) else: $name,
                          bounds: bounds, scale: scale))
   sdlFree(displays)
 
 ############################
 # Crop and scale
 ############################
+
+proc clippedRegion*(bounds, area: Rect): Rect =
+  ## Monitor-local intersection. Only a zero size on both axes requests all pixels.
+  if area.w == 0 and area.h == 0:
+    return Rect(w: bounds.w, h: bounds.h)
+  if area.w <= 0 or area.h <= 0:
+    return
+  let x = max(0'i32, area.x)
+  let y = max(0'i32, area.y)
+  # External coordinates are signed 32-bit. Widen before adding the extent.
+  let right = min(int64(bounds.w), int64(area.x) + area.w)
+  let bottom = min(int64(bounds.h), int64(area.y) + area.h)
+  if right > x and bottom > y:
+    result = Rect(x: x, y: y, w: cint(right - x), h: cint(bottom - y))
 
 proc crop*(shot: string, desktop: openArray[Monitor], monitor: int, area: Rect,
     width = 0, height = 0): ptr Surface =
@@ -80,46 +95,53 @@ proc crop*(shot: string, desktop: openArray[Monitor], monitor: int, area: Rect,
   if right <= left or bottom <= top:
     return nil
   let m = desktop[monitor].bounds
-  let region = if area.w > 0 and area.h > 0: area else: Rect(w: m.w, h: m.h)
-  var factorX = image.w.float / float(right - left)   # one uniform scale for the desktop
+  let region = clippedRegion(m, area)
+  if region.w == 0 or region.h == 0:
+    return nil
+  var factorX = image.w.float / float(right - left)
   var factorY = image.h.float / float(bottom - top)
-  var offsetX = float(m.x - left + region.x) * factorX
-  var offsetY = float(m.y - top + region.y) * factorY
-  var sizeW = float(region.w) * factorX
-  var sizeH = float(region.h) * factorY
+  var originX = float(m.x - left) * factorX
+  var originY = float(m.y - top) * factorY
   var mixed = false
-  var maxScale = 0.0
   for d in desktop:
-    maxScale = max(maxScale, float(d.scale))
     if d.scale != desktop[0].scale: mixed = true
-  if mixed:
-    # Mixed DPI: the portal either rendered everything at one scale (the exact mapping
-    # above) or packed each monitor at its own pixel scale. Tell which by the image size.
-    var packedW, packedH = 0.0
-    for d in desktop:
-      let s = float(d.scale)
-      packedW = max(packedW, float(d.bounds.x - left + d.bounds.w) * s)
-      packedH = max(packedH, float(d.bounds.y - top + d.bounds.h) * s)
-    let uniformW = float(right - left) * maxScale
-    let uniformH = float(bottom - top) * maxScale
-    let logicalW = float(right - left)
-    let logicalH = float(bottom - top)
-    let imgW = image.w.float
-    let imgH = image.h.float
-    let packedErr = abs(imgW - packedW) + abs(imgH - packedH)
-    let uniformErr = min(abs(imgW - uniformW) + abs(imgH - uniformH),
-                         abs(imgW - logicalW) + abs(imgH - logicalH))
-    if packedErr < uniformErr:
-      let s = float(desktop[monitor].scale)
-      offsetX = float(m.x - left + region.x) * s
-      offsetY = float(m.y - top + region.y) * s
-      sizeW = float(region.w) * s
-      sizeH = float(region.h) * s
-  var source = Rect(x: cint(offsetX), y: cint(offsetY), w: cint(sizeW), h: cint(sizeH))
-  if source.x < 0: (source.w, source.x) = (source.w + source.x, 0'i32)   # area past the edge
-  if source.y < 0: (source.h, source.y) = (source.h + source.y, 0'i32)
-  source.w = min(source.w, image.w - source.x)
-  source.h = min(source.h, image.h - source.y)
+  # A uniform portal screenshot preserves the logical desktop aspect ratio,
+  # allowing a pixel of rounding on each axis. Otherwise require an exact
+  # packed row or column. Scaling a monitor's origin by its own scale can
+  # expose pixels of a neighbour with a different scale.
+  if mixed and abs(factorX - factorY) > 1.0 / float(right - left) + 1.0 / float(bottom - top):
+    var ordered = @desktop
+    let horizontal = desktop[0].bounds.y == desktop[1].bounds.y
+    if horizontal:
+      ordered.sort(proc(a, b: Monitor): int = cmp(a.bounds.x, b.bounds.x))
+    else:
+      ordered.sort(proc(a, b: Monitor): int = cmp(a.bounds.y, b.bounds.y))
+    var cursor = if horizontal: left else: top
+    var span, depth = 0
+    for d in ordered:
+      let r = d.bounds
+      let w = int(round(float(r.w) * d.scale))
+      let h = int(round(float(r.h) * d.scale))
+      if horizontal:
+        if r.y != top or r.x != cursor: return nil
+        cursor += r.w
+      else:
+        if r.x != left or r.y != cursor: return nil
+        cursor += r.h
+      if r == m:
+        originX = if horizontal: float(span) else: 0.0
+        originY = if horizontal: 0.0 else: float(span)
+        factorX = float(w) / float(r.w)
+        factorY = float(h) / float(r.h)
+      span += (if horizontal: w else: h)
+      depth = max(depth, if horizontal: h else: w)
+    if (if horizontal: (span, depth) else: (depth, span)) != (int(image.w), int(image.h)):
+      return nil
+  let x = cint(round(originX + float(region.x) * factorX))
+  let y = cint(round(originY + float(region.y) * factorY))
+  let xEnd = cint(round(originX + float(region.x + region.w) * factorX))
+  let yEnd = cint(round(originY + float(region.y + region.h) * factorY))
+  var source = Rect(x: x, y: y, w: xEnd - x, h: yEnd - y)
   if source.w <= 0 or source.h <= 0:
     return nil
   let w = if width > 0: cint(width) else: source.w
@@ -211,3 +233,15 @@ proc copyToClipboard*(path: string): bool =
   if findExe("wl-copy").len > 0 and run(["wl-copy", "--type", "image/png"], clipboardPng).code == 0:
     return true
   setClipboardData(serveClipboard, nil, nil, ["image/png".cstring])
+
+proc copyToClipboard*(surface: ptr Surface): bool =
+  ## The PNG backends share a file API. Keep the private file only until read.
+  if surface.isNil or not pngAvailable():
+    return false
+  try:
+    let (file, path) = createTempFile("inkpane-", ".png", getEnv("XDG_RUNTIME_DIR", getTempDir()))
+    defer: discard tryRemoveFile(path)
+    file.close()
+    result = savePng(surface, path.cstring) and copyToClipboard(path)
+  except IOError, OSError:
+    result = false

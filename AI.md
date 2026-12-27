@@ -65,7 +65,7 @@ Ask the way you'd ask someone looking over your shoulder:
   on, and you can undo or erase them like anything else. Closing Inkpane clears
   everything.
 - **Inkpane opens in click-through for the AI**, so your mouse and keyboard stay yours.
-- **By default the AI can only draw**: you do every click.
+- **By default, the AI can draw and take screenshots.** You do every click.
 
 ## Tutorials
 
@@ -73,7 +73,7 @@ Ask Claude to *make a tutorial* and it writes one from your real app:
 
 1. It reads the docs you point it at and plans the steps, then checks the plan with you.
 2. For each step, it puts a numbered callout card next to the control and saves an image
-   of the app's window (only the window, never the rest of your desktop). Then you
+   of the requested region. Check each crop before sharing your tutorial. Then you
    click, and it checks the result.
 3. At the end you get a folder with `tutorial.md` and the step images, written for
    other people to follow.
@@ -83,42 +83,59 @@ screen, so they're in the recording.
 
 ## Letting the AI click (opt-in)
 
-If you'd rather Claude stepped through a task by itself, for example to make a
-tutorial while you watch, add these lines to Inkpane's settings file,
-`~/.config/inkpane/inkpane.conf` (they aren't there by default, and without them the AI
-never clicks):
+Edit the existing `[ai]` section of `~/.config/inkpane/inkpane.conf`, or add
+one if missing. For example, to allow mouse actions and keep keyboard input off, use
 
 ```ini
 [ai]
-clicking = yes
+pointer = yes
+keyboard = no
 ```
 
-- **Every new Claude session** that wants to click asks first: your desktop shows its
-  "allow input control" dialog, and nothing is remembered between sessions. KDE also
-  shows when something is controlling the mouse.
-- **Before each action**, Claude says what it is about to do, and it checks a screenshot
-  afterwards.
-- **It asks you first** before anything that deletes, pays, sends or installs, and it
-  never types passwords.
-- **Inkpane must be in click-through** for clicks and keys to reach your apps. Clicks
-  that would draw or land on Inkpane's toolbar, and typing or keys that Inkpane would
-  get instead of the app, are refused.
-- **Typing goes through the clipboard** (install `wl-clipboard`): the text is pasted,
-  so any language and keyboard layout works, and your clipboard is put back afterwards.
-- **Turning it off:** delete the lines (or set `clicking = no`). That takes effect
-  immediately.
-- **Asking Claude to set it up** is fine: it shows you the lines and adds them only when
-  you say so. It never turns clicking on by itself. Either way, it can't click until you
-  answer the desktop's dialog, which it has no way to click itself.
+| Setting | Default | What it controls |
+|---|---|---|
+| `drawing` | yes | Drawing, guides, clearing, boards and closing the overlay |
+| `screenshots` | yes | Capturing a monitor or region |
+| `save_screenshots` | yes | Saving images to files, also requires `screenshots` |
+| `clicking` | no | Default for both input devices |
+| `pointer` | inherits `clicking` | Clicking and scrolling |
+| `keyboard` | inherits `clicking` | Typing and keyboard shortcuts |
+
+Use each key only once. A repeated or invalid value disables that option. To disable
+all input, remove any device overrides and set `clicking = no`. Inkpane MCP reads
+the settings on each call. Restart your client if its list of available tools is stale.
+
+- Each MCP process requests a desktop portal session before its first input action.
+  Share only the monitors you need. If Inkpane cannot positively identify a shared
+  monitor it refuses the click. After rearranging monitors, check a fresh screenshot.
+- While drawing, switch to click-through with **1** or **V** before asking the
+  assistant to interact with other apps. Inkpane rejects clicks on its toolbar and guide.
+- **Stop AI input** in the tray menu stops active Inkpane MCP input sessions.
+  To resume, restart the MCP server and grant portal approval again. Change your
+  configuration as well to disable input for future sessions.
+- With `wl-clipboard`, Inkpane MCP can paste text and restore an existing plain-text
+  clipboard. If the clipboard cannot be restored, including when it contains an image,
+  only ASCII letters, numbers and spaces can use individual keystrokes. Other text is refused.
 
 ## Privacy
 
-- A screenshot shows your screen to the AI. Claude asks before its first one and says
-  whenever it takes one, and only takes them while helping you.
-- Whenever the AI takes a screenshot, Inkpane briefly shows an **"AI took a screenshot"**
-  notice in the top-right corner of the screen.
-- Images it saves (tutorials) are cropped to the app's window.
-- Screenshots go through your desktop's screenshot permission. The first one asks you.
+- The teaching skill asks the assistant to request permission before the first screenshot,
+  announce each capture, crop tutorial images and ask before sensitive actions. These are
+  instructions for the assistant. Other clients may behave differently.
+- Inkpane captures through your desktop's screenshot portal, which may show a permission
+  dialog. A screenshot can send the entire selected monitor to the assistant. The
+  `save_screenshot` region is optional and is clipped at monitor boundaries.
+- Inkpane shows **AI took a screenshot** on the overlay or requests a desktop
+  notification when no overlay or font is available. Desktop notification settings
+  can suppress these alerts.
+- Each capture has a separate temporary file. Inkpane MCP removes it after reading or
+  copying it. Files explicitly saved by the assistant remain where requested.
+- Ordinary `clear` and `undo_last` apply to the current MCP process's own marks.
+  Marks survive a disconnected client. Use **Ctrl+Shift+Delete** in drawing mode
+  to remove AI marks from every session while keeping your own annotations.
+  Explicit `clear` with `scope=all` and `close` still affect everyone.
+- These settings govern the bundled MCP server. They do not restrict other programs
+  with independent access to your desktop or session bus.
 
 ## Other MCP clients
 
@@ -149,17 +166,20 @@ Coordinates are pixels of the latest screenshot of a monitor, origin top-left.
 | `screen_info` | Monitors and the size of each one's screenshot |
 | `screenshot` | One monitor, with the AI's marks, without Inkpane's toolbar |
 | `draw` | Rectangle, ellipse, diamond, arrow, line, highlighter or pen; cards with `fill_color`, labels on boxes and arrows; shapes by `center` and `radius` |
-| `batch` | Many marks in one call, with shared `defaults`, optionally on a board; one undo step |
+| `batch` | Many marks in one call, with shared `defaults`, optionally on a board. Undo removes the new marks only |
 | `circle` | Frames a control from its own box, with an optional label outside |
 | `callout` | A step card with an arrow to a control and a step number |
-| `guide_step` | Interactive walkthrough card with **Next**, **I'm stuck**, and **Stop** buttons; waits for the user's click |
+| `guide_step` | Interactive walkthrough card with **Next**, **I'm stuck**, and **Stop** buttons; accepts a `target` box to avoid covering the control |
 | `add_text`, `add_step_marker` | Text (optionally wrapped or centred) and numbered markers |
 | `save_screenshot` | Saves a full-resolution image of an area to a file |
 | `undo_last`, `clear`, `set_board`, `close` | Remove the last call's marks, clear, show a board, close |
-| `click`, `scroll`, `type_text`, `press_keys` | Only with `[ai] clicking = yes` |
+| `click`, `scroll`, `type_text`, `press_keys` | Require pointer or keyboard permission |
 
-Size: `inkpane-mcp` is about 240 KB, with no SDL. It talks to the running Inkpane over
-D-Bus.
+A batch validates all marks before applying its optional clear or board change.
+While `guide_step` waits, clients can keep sending requests or cancel the card with
+`notifications/cancelled` and its request ID. Only one guide can be pending per client.
+
+Install matching versions of both executables. The MCP server uses D-Bus and needs no SDL.
 
 ## Troubleshooting
 

@@ -1,9 +1,10 @@
-import std/[os, strutils]
+import std/[os, strutils, math]
 
 import sdl3
 
-import draw/scene
-import spawn
+import draw/[scene, keys]
+import spawn, ini
+export ini.configPath
 
 # Settings the user edits by hand, in ~/.config/inkpane/inkpane.conf, and what Inkpane
 # remembers by itself (where the toolbar was dragged), in ~/.local/state/inkpane/state.
@@ -14,27 +15,46 @@ import spawn
 
 const DefaultConfig = """
 # Inkpane settings. Delete a line to get its default back.
-# Changes apply the next time Inkpane starts.
+# Press F5 in drawing mode to reload. Restart Inkpane after changing the font.
 
 [colors]
 # Up to 8 colours, picked with Shift+1 .. Shift+8 and shown in the toolbar.
 palette = "#ed3333 #fa8c21 #fad926 #33c759 #3385fa #9e59e6 #ffffff #0d0d0d"
 # Colour selected at start: 1 is the first in the palette.
 start = 1
+# Choose a palette defined below by uncommenting the next line.
+# active = ocean
+
+[palettes]
+ocean = "#0077b6 #00b4d8 #90e0ef #03045e #ffbe0b #ffffff"
 
 [pen]
 # Width in logical pixels at start, and the toolbar's three width presets.
 width = 6
 presets = "2 6 14"
 # Tool at start: pen, line, arrow, highlighter, rectangle, diamond, ellipse, text,
-# marker or eraser.
+# marker, laser or eraser.
 tool = pen
 # Fill rectangles, diamonds and ellipses at start (F toggles it).
 fill = no
+# Restore the last tool and palette slot on startup.
+remember = no
+pressure = yes
+highlighter_opacity = 0.35
+
+[presentation]
+laser_fade_ms = 900
+clicks = no
+
+[shortcuts]
+# One letter per tool. Numbers stay unchanged.
+# pen = J
 
 [toolbar]
 # Show the toolbar at start (Tab toggles it). Drag it by the dots at its left end.
 visible = yes
+# auto wraps on narrow screens. Alternatives are compact and vertical.
+layout = auto
 
 [text]
 # Font file for text, step markers, tooltips and the F1 help. Empty: the desktop's
@@ -44,6 +64,17 @@ font = ""
 [screenshot]
 # Folder for screenshots (Ctrl+S). Empty: Inkpane in your Pictures folder.
 folder = ""
+# both, clipboard or file
+destination = both
+
+[ai]
+# Optional MCP permissions. Input also requires desktop approval.
+# drawing = yes
+# screenshots = yes
+# save_screenshots = yes
+# clicking = no
+# pointer = no
+# keyboard = no
 """
 
 type
@@ -54,12 +85,14 @@ type
     presets*: array[3, float32]
     tool*: Tool
     fill*: bool
+    remember*, pressure*, clicks*: bool
+    highlighterOpacity*: float32
+    laserFadeMs*: uint64
+    shortcuts*: array[Tool, char]
+    destination*, toolbarLayout*: string
     toolbar*: bool
     font*: string          # empty: ask fontconfig
     screenshotFolder*: string   # empty: Pictures/Inkpane
-
-proc configPath*(): string =
-  getConfigDir() / "inkpane" / "inkpane.conf"
 
 proc statePath(): string =
   getEnv("XDG_STATE_HOME", getHomeDir() / ".local" / "state") / "inkpane" / "state"
@@ -81,37 +114,16 @@ proc parseBool(text: string): bool =
   of "no", "false", "off", "0": false
   else: raise newException(ValueError, "expected yes or no: " & text)
 
-type Ini = seq[tuple[section, key, value: string]]
+proc finiteNumber(raw: string): float =
+  result = parseFloat(raw)
+  if result.classify in {fcNan, fcInf, fcNegInf}:
+    raise newException(ValueError, "expected a finite number")
 
-proc parseIni(text: string): Ini =
-  ## "key = value" lines under "[section]" headings; # and ; start comments. A value may
-  ## be in double quotes, so it can hold a # (colours do).
-  var section = ""
-  for raw in text.splitLines:
-    let line = raw.strip
-    if line.len == 0 or line[0] in {'#', ';'}:
-      continue
-    if line[0] == '[':
-      section = line.strip(chars = {'[', ']', ' '})
-      continue
-    let eq = line.find('=')
-    if eq < 0:
-      continue
-    var value = line[eq + 1 .. ^1].strip
-    if value.startsWith('"'):
-      let close = value.find('"', 1)
-      value = if close > 0: value[1 ..< close] else: value[1 .. ^1]
-    else:
-      let comment = value.find(" #")
-      if comment >= 0:
-        value = value[0 ..< comment].strip
-    result.add((section, line[0 ..< eq].strip, value))
-
-proc get(ini: Ini, section, key: string): string =
-  ## The last value for `key` in `section`, or "".
-  for entry in ini:
-    if entry.section == section and entry.key == key:
-      result = entry.value
+proc parsePalette(raw: string): seq[FColor] =
+  for word in raw.splitWhitespace:
+    result.add(parseColor(word))
+  if result.len notin 1 .. 8:
+    raise newException(ValueError, "needs 1 to 8 colours")
 
 proc apply(settings: var Settings, file: Ini) =
   ## Copies every valid value from `file`; a bad one is reported and the current value kept.
@@ -124,26 +136,43 @@ proc apply(settings: var Settings, file: Ini) =
         except ValueError:
           warn("[" & section & "] " & key & ": " & getCurrentExceptionMsg())
   read("colors", "palette"):
-    var palette: seq[FColor]
-    for word in raw.splitWhitespace:
-      palette.add(parseColor(word))
-    if palette.len notin 1 .. 8:
-      raise newException(ValueError, "needs 1 to 8 colours")
-    settings.palette = palette
+    settings.palette = parsePalette(raw)
+  read("colors", "active"):
+    settings.palette = parsePalette(file.get("palettes", raw))
   read("colors", "start"):
-    settings.color = clamp(parseInt(raw) - 1, 0, settings.palette.high)
+    settings.color = clamp(parseInt(raw), 1, settings.palette.len) - 1
   read("pen", "width"):
-    settings.width = clamp(parseFloat(raw), 1, 64)
+    settings.width = clamp(finiteNumber(raw), 1, 64)
   read("pen", "presets"):
     let words = raw.splitWhitespace
     if words.len != 3:
       raise newException(ValueError, "needs 3 widths")
+    var presets: array[3, float32]
     for i, word in words:
-      settings.presets[i] = clamp(parseFloat(word), 1, 64)
+      presets[i] = clamp(finiteNumber(word), 1, 64)
+    settings.presets = presets
   read("pen", "tool"):
     settings.tool = toolNamed(raw)
   read("pen", "fill"):
     settings.fill = parseBool(raw)
+  read("pen", "remember"):
+    settings.remember = parseBool(raw)
+  read("pen", "pressure"):
+    settings.pressure = parseBool(raw)
+  read("pen", "highlighter_opacity"):
+    settings.highlighterOpacity = clamp(finiteNumber(raw), 0.01, 1)
+  read("presentation", "clicks"):
+    settings.clicks = parseBool(raw)
+  read("presentation", "laser_fade_ms"):
+    settings.laserFadeMs = uint64(clamp(parseInt(raw), 100, 10000))
+  read("toolbar", "layout"):
+    if raw notin ["auto", "compact", "vertical"]:
+      raise newException(ValueError, "expected auto, compact or vertical")
+    settings.toolbarLayout = raw
+  read("screenshot", "destination"):
+    if raw notin ["file", "clipboard", "both"]:
+      raise newException(ValueError, "expected file, clipboard or both")
+    settings.destination = raw
   read("toolbar", "visible"):
     settings.toolbar = parseBool(raw)
   read("text", "font"):
@@ -153,6 +182,26 @@ proc apply(settings: var Settings, file: Ini) =
     settings.font = path
   read("screenshot", "folder"):
     settings.screenshotFolder = raw
+
+  # Check the whole mapping at once so swapping two tool keys works.
+  var shortcuts = settings.shortcuts
+  var used = {'C', 'F', 'S', 'V'}
+  for key in ToolOrder:
+    let name = ($key.tool).toLowerAscii
+    let letter = file.get("shortcuts", name).toUpperAscii
+    if letter.len > 0:
+      if letter.len != 1 or letter[0] notin {'A' .. 'Z'}:
+        warn("[shortcuts] " & name & " needs one letter")
+        return
+      shortcuts[key.tool] = letter[0]
+    let binding = key.boundKey(shortcuts).letter
+    if binding in used:
+      warn("[shortcuts] duplicate or reserved letter " & $binding)
+      return
+    used.incl(binding)
+  settings.shortcuts = shortcuts
+
+proc readState(): Ini
 
 proc loadSettings*(): Settings =
   ## Defaults, then the user's file; writes the documented defaults if there is none.
@@ -169,6 +218,18 @@ proc loadSettings*(): Settings =
     result.apply(parseIni(readFile(path)))
   except IOError, OSError:
     warn(getCurrentExceptionMsg())
+
+  if result.remember:
+    let selection = readState().get("", "selection").splitWhitespace
+    if selection.len == 2:
+      try:
+        let tool = toolNamed(selection[0])
+        let slot = parseInt(selection[1])
+        result.tool = tool
+        if slot in 0 .. result.palette.high:
+          result.color = slot
+      except ValueError:
+        discard
 
 proc findFont*(settings: Settings): string =
   ## The configured font, or fontconfig's default sans-serif; empty when there is none.
@@ -203,12 +264,17 @@ proc saveState(key, value: string) =
   except OSError, IOError:
     stderr.writeLine("inkpane: could not save " & path & ": " & getCurrentExceptionMsg())
 
+proc saveSelection*(settings: Settings, tool: Tool, color: FColor) =
+  ## Keep the palette slot, so a changed palette takes effect on the next launch.
+  if settings.remember:
+    saveState("selection", $tool & " " & $settings.palette.find(color))
+
 proc loadToolbarPlace*(): FPoint =
   ## How far the toolbar was dragged from its default spot (top centre); (0, 0) if never.
   try:
     let words = readState().get("", "toolbar").splitWhitespace
     if words.len == 2:
-      result = FPoint(x: parseFloat(words[0]), y: parseFloat(words[1]))
+      result = FPoint(x: finiteNumber(words[0]), y: finiteNumber(words[1]))
   except ValueError:
     discard   # unreadable: the default spot
 

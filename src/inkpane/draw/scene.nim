@@ -8,6 +8,7 @@ import sdl3
 # markers are placed with a click; their points are the box they cover on screen.
 
 const
+  HistoryBudget = 32 * 1024 * 1024   # approximate bytes per monitor, including redo
   MinPointDistance = 1.5   # logical px; denser input only adds noise and vertices
   SmoothingFactor = 0.35   # 0 = raw input, closer to 1 = smoother but laggier lines
   SnapAngle = PI / 12      # Shift snaps lines and arrows to 15° steps
@@ -26,6 +27,8 @@ type
     points*: seq[FPoint]  # pen: the path; shapes: [start, end] of the drag
     filled*: bool         # rectangle, diamond, ellipse: solid inside
     text*: string         # text: what was typed; marker: its number
+    owner*: string        # unique D-Bus sender for AI marks
+    pressure*: seq[float32]  # one per pen point, empty for constant-width strokes
     aiGroup*: int         # the AI's Draw or DrawMany call it came from (1, 2, …); 0 by hand
 
   Change = object
@@ -36,6 +39,10 @@ type
     count: int
     items: seq[Item]
     present: bool
+    replacement: bool     # swap one item in place for a move or text correction
+    group: int            # positive for AI batches, negative for eraser gestures
+    bytes: int
+    owner: string
 
   Scene* = object
     items*: seq[Item]
@@ -43,6 +50,11 @@ type
     revision*: int        # bumped when items are removed or restored, not when they grow
     undoStack: seq[Change]
     redoStack: seq[Change]
+    historyBytes, eraserGroup: int
+    erasing*: bool
+    moving*, revising*: bool
+    editIndex: int
+    original: Item
     anchor: FPoint        # where the drag started
     smoothed: FPoint
 
@@ -74,10 +86,11 @@ proc toolWidth*(kind: Tool, width: float32): float32 =
   ## The highlighter is a wide marker; every other tool draws at the chosen width.
   if kind == Highlighter: max(width * 3, HighlighterMinWidth) else: width
 
-proc toolColor*(kind: Tool, color: FColor): FColor =
+proc toolColor*(kind: Tool, color: FColor, opacity = HighlighterAlpha): FColor =
+  ## Apply the configured opacity only to highlighter strokes.
   result = color
   if kind == Highlighter:
-    result.a = HighlighterAlpha
+    result.a = clamp(opacity, 0, 1)
 
 ############################
 # Shapes
@@ -140,17 +153,102 @@ proc outline*(item: Item): seq[seq[FPoint]] =
 # Drawing
 ############################
 
+proc cost(item: Item): int =
+  sizeof(Item) + item.points.len * sizeof(FPoint) + item.pressure.len * sizeof(float32) +
+    item.text.len + item.owner.len
+
+proc together(a, b: Change): bool =
+  a.group != 0 and a.group == b.group and a.owner == b.owner
+
+proc record(scene: var Scene, change: sink Change) =
+  # Charge the larger of undo and redo up front. Keep the most recent action intact,
+  # even if a single clear exceeds the budget.
+  for old in scene.redoStack:
+    scene.historyBytes -= old.bytes
+  scene.redoStack.setLen(0)
+  var saved, visible = 0
+  for item in change.items: saved += item.cost
+  if change.present:
+    for i in change.index ..< change.index + change.count:
+      visible += scene.items[i].cost
+  change.bytes = sizeof(Change) + change.owner.len + max(saved, visible)
+  scene.historyBytes += change.bytes
+  scene.undoStack.add(move(change))
+  var first = 0
+  while scene.historyBytes > HistoryBudget and first < scene.undoStack.high:
+    var stop = first + 1
+    while stop < scene.undoStack.len and together(scene.undoStack[first], scene.undoStack[stop]):
+      inc stop
+    if stop == scene.undoStack.len: break
+    for i in first ..< stop: scene.historyBytes -= scene.undoStack[i].bytes
+    first = stop
+  if first > 0: scene.undoStack.delete(0 ..< first)
+
+proc beginMove*(scene: var Scene, index: int, point: FPoint) =
+  ## Keep an unmodified copy so Esc and undo restore the original coordinates exactly.
+  if scene.drawing or scene.moving or index notin 0 .. scene.items.high: return
+  scene.moving = true
+  scene.anchor = point
+  scene.editIndex = index
+  scene.original = scene.items[index]
+
+proc moveItem*(scene: var Scene, point: FPoint) =
+  ## Translate the selected item from its initial position.
+  if not scene.moving: return
+  let dx = point.x - scene.anchor.x
+  let dy = point.y - scene.anchor.y
+  for i, p in scene.original.points:
+    scene.items[scene.editIndex].points[i] = FPoint(x: p.x + dx, y: p.y + dy)
+  inc scene.revision
+
+proc finishMove*(scene: var Scene) =
+  ## Commit one movement as a single undo step.
+  if not scene.moving: return
+  scene.moving = false
+  if scene.items[scene.editIndex].points != scene.original.points:
+    scene.record(Change(index: scene.editIndex, count: 1, present: true,
+      replacement: true, items: @[move(scene.original)]))
+  scene.original = Item()
+
+proc cancelMove*(scene: var Scene) =
+  ## Restore the item without changing either history stack.
+  if not scene.moving: return
+  scene.items[scene.editIndex] = move(scene.original)
+  scene.moving = false
+  inc scene.revision
+
+proc editText*(scene: var Scene, index: int) =
+  ## Temporarily put the label last to reuse the normal typing and caret path.
+  if scene.drawing or scene.moving or index notin 0 .. scene.items.high or
+      scene.items[index].kind != Text: return
+  scene.revising = true
+  scene.drawing = true
+  scene.editIndex = index
+  scene.original = scene.items[index]
+  scene.items.delete(index)
+  scene.items.add(scene.original)
+  inc scene.revision
+
+proc penPoint(item: var Item, point: FPoint, pressure: float32) =
+  if pressure != 1 and item.pressure.len == 0:
+    item.pressure = newSeqWith(item.points.len, 1'f32)
+  if item.pressure.len > 0 or pressure != 1:
+    item.pressure.add(clamp(pressure, 0.1'f32, 1'f32))
+  item.points.add(point)
+
 proc begin*(scene: var Scene, kind: Tool, at: FPoint, color: FColor, width: float32,
-    filled = false) =
-  scene.items.add(Item(kind: kind, color: toolColor(kind, color), width: toolWidth(kind, width),
+    filled = false, opacity = HighlighterAlpha, pressure = 1'f32) =
+  ## Start a drag or label. Only pen strokes sample pressure.
+  scene.items.add(Item(kind: kind, color: toolColor(kind, color, opacity), width: toolWidth(kind, width),
     points: @[at, at], filled: filled and kind in Fillable))
   if kind == Pen:
-    scene.items[^1].points.setLen(1)
+    scene.items[^1].points.setLen(0)
+    scene.items[^1].penPoint(at, pressure)
   scene.anchor = at
   scene.smoothed = at
   scene.drawing = true
 
-proc moveTo*(scene: var Scene, to: FPoint, shift = false, ctrl = false): bool =
+proc moveTo*(scene: var Scene, to: FPoint, shift = false, ctrl = false, pressure = 1'f32): bool =
   ## Follows the pointer; returns true when the item changed and needs a redraw.
   if not scene.drawing:
     return false
@@ -167,33 +265,49 @@ proc moveTo*(scene: var Scene, to: FPoint, shift = false, ctrl = false): bool =
   )
   if distance(item.points[^1], scene.smoothed) < MinPointDistance:
     return false
-  item.points.add(scene.smoothed)
+  item.penPoint(scene.smoothed, pressure)
   true
 
-proc finish*(scene: var Scene, at: FPoint, shift = false, ctrl = false) =
+proc finish*(scene: var Scene, at: FPoint, shift = false, ctrl = false, pressure = 1'f32) =
+  ## Commit a stroke or text revision, dropping empty items.
   if not scene.drawing:
     return
   template item: untyped = scene.items[^1]
   if item.kind == Pen:
     # Finish exactly where the pointer was released, not at the smoothed position.
     if distance(item.points[^1], at) >= 0.5:
-      item.points.add(at)
+      item.penPoint(at, pressure)
   elif item.kind notin Placed:
     discard scene.moveTo(at, shift, ctrl)
   scene.drawing = false
+  if scene.revising:
+    scene.revising = false
+    let revised = scene.items.pop()
+    let keep = revised.text.len > 0
+    if keep: scene.items.insert(revised, scene.editIndex)
+    if revised.text != scene.original.text:
+      scene.record(Change(index: scene.editIndex, count: 1, present: keep,
+        replacement: keep, items: @[move(scene.original)]))
+    scene.original = Item()
+    inc scene.revision
+    return
   let empty = if item.kind == Text: item.text.len == 0
               elif item.kind == Pen: false
               else: distance(item.points[0], item.points[1]) < 2   # a click, not a shape
   if empty:   # never in the mesh: it was still being drawn
     scene.items.setLen(scene.items.len - 1)
     return
-  scene.undoStack.add(Change(index: scene.items.high, count: 1, present: true))
-  scene.redoStack.setLen(0)
+  scene.record(Change(index: scene.items.high, count: 1, present: true))
 
 proc cancel*(scene: var Scene) =
   ## Drops the item being drawn (Esc while typing or dragging).
+  scene.cancelMove()
+  scene.erasing = false
   if scene.drawing:
     scene.items.setLen(scene.items.len - 1)
+    if scene.revising:
+      scene.items.insert(move(scene.original), scene.editIndex)
+      scene.revising = false
     scene.drawing = false
     inc scene.revision
 
@@ -236,34 +350,33 @@ proc addItem*(scene: var Scene, item: Item) =
   scene.items.insert(item, at)
   if scene.drawing:
     inc scene.revision
-  scene.undoStack.add(Change(index: at, count: 1, present: true))
-  scene.redoStack.setLen(0)
+  scene.record(Change(index: at, count: 1, present: true, group: item.aiGroup, owner: item.owner))
 
 proc addMarker*(scene: var Scene, center: FPoint, radius: float32, color: FColor,
-    aiGroup = 0, number = 0) =
+    aiGroup = 0, number = 0, owner = "") =
   ## Numbered from 1 on, or `number` when given (a tutorial's step 3 stays 3).
   let shown = if number > 0: number else: scene.nextMarker
   scene.addItem(Item(kind: Marker, color: color, width: radius * 2, text: $shown,
     points: @[FPoint(x: center.x - radius, y: center.y - radius),
-              FPoint(x: center.x + radius, y: center.y + radius)], aiGroup: aiGroup))
+              FPoint(x: center.x + radius, y: center.y + radius)], aiGroup: aiGroup, owner: owner))
 
 ############################
 # Eraser
 ############################
 
-proc distanceToSegment(p, a, b: FPoint): float32 =
+proc segmentHit(p, a, b: FPoint, reachA, reachB: float32): bool =
   let dx = b.x - a.x
   let dy = b.y - a.y
   let lengthSquared = dx * dx + dy * dy
   let t = if lengthSquared == 0: 0'f32
           else: clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquared, 0, 1)
-  distance(p, FPoint(x: a.x + t * dx, y: a.y + t * dy))
+  distance(p, FPoint(x: a.x + t * dx, y: a.y + t * dy)) <= reachA + t * (reachB - reachA)
 
 proc touches(path: openArray[FPoint], p: FPoint, reach: float32): bool =
   if path.len == 1:
     return distance(p, path[0]) <= reach
   for i in 1 ..< path.len:
-    if distanceToSegment(p, path[i - 1], path[i]) <= reach:
+    if segmentHit(p, path[i - 1], path[i], reach, reach):
       return true
 
 proc inside(path: openArray[FPoint], p: FPoint): bool =
@@ -279,13 +392,41 @@ proc inside(path: openArray[FPoint], p: FPoint): bool =
 proc touches(item: Item, p: FPoint): bool =
   let reach = if item.kind in Placed: EraserRadius else: EraserRadius + item.width / 2
   if item.kind == Pen:
-    return item.points.touches(p, reach)
+    if item.pressure.len == 0:
+      return item.points.touches(p, reach)
+    var reachA = EraserRadius + item.width * item.pressure[0] / 2
+    for i, point in item.points:
+      let reachB = EraserRadius + item.width * item.pressure[i] / 2
+      if segmentHit(p, item.points[max(i - 1, 0)], point, reachA, reachB):
+        return true
+      reachA = reachB
+    return false
   for path in item.outline():
     if path.touches(p, reach) or ((item.filled or item.kind in Placed) and path.inside(p)):
       return true
 
+proc hitTest*(scene: Scene, point: FPoint, textOnly = false): int =
+  ## Index of the topmost item within eraser reach, or -1 if none.
+  for i in countdown(scene.items.high - ord(scene.drawing), 0):
+    if textOnly and scene.items[i].kind != Text: continue
+    if scene.items[i].touches(point): return i
+  -1
+
+proc beginErase*(scene: var Scene) =
+  ## Give consecutive removals from one swipe the same undo group.
+  dec scene.eraserGroup
+  scene.erasing = true
+
+proc endErase*(scene: var Scene) =
+  ## Finish the current swipe.
+  scene.erasing = false
+
 proc flip(scene: var Scene, change: var Change) =
   ## Undoes `change` (or redoes it) and turns it into its own inverse.
+  if change.replacement:
+    swap(scene.items[change.index], change.items[0])
+    inc scene.revision
+    return
   if change.present:
     change.items = scene.items[change.index ..< change.index + change.count]
     scene.items.delete(change.index ..< change.index + change.count)
@@ -296,13 +437,15 @@ proc flip(scene: var Scene, change: var Change) =
 
 proc removeAt*(scene: var Scene, index: int) =
   ## Removes one item as an undo step, like the eraser does.
-  var change = Change(index: index, count: 1, present: true)
+  if index notin 0 .. scene.items.high - ord(scene.drawing) or scene.moving or scene.revising: return
+  var change = Change(index: index, count: 1, present: true,
+    group: (if scene.erasing: scene.eraserGroup else: 0))
   scene.flip(change)
-  scene.undoStack.add(change)
-  scene.redoStack.setLen(0)
+  scene.record(move(change))
 
 proc eraseAt*(scene: var Scene, p: FPoint): bool =
-  ## Removes every item under the eraser; each removal is its own undo step.
+  ## Remove every item under the eraser.
+  if scene.drawing or scene.moving: return false
   for i in countdown(scene.items.high, 0):
     if scene.items[i].touches(p):
       scene.removeAt(i)
@@ -321,24 +464,27 @@ proc eraseAlong*(scene: var Scene, a, b: FPoint): bool =
 ############################
 
 proc aiItem*(kind: Tool, points: seq[FPoint], color: FColor, width: float32, group: int,
-    filled = false, text = ""): Item =
+    filled = false, text = "", owner = "", opacity = HighlighterAlpha): Item =
   ## An item as the MCP server describes it: shapes by two corners, arrows and lines by
   ## tail and head, the pen by its path, text by its top-left corner.
-  Item(kind: kind, color: toolColor(kind, color), width: toolWidth(kind, width), aiGroup: group,
+  Item(kind: kind, owner: owner, color: toolColor(kind, color, opacity),
+    width: toolWidth(kind, width), aiGroup: group,
     points: (if kind == Text: @[points[0], points[0]] else: points),
     filled: filled and kind in Fillable, text: text)
 
-proc newestAiGroup*(scene: Scene): int =
+proc newestAiGroup*(scene: Scene, owner = ""): int =
   ## The group of the AI's newest call still on screen; 0 when none is.
   for item in scene.items:
-    result = max(result, item.aiGroup)
+    if item.owner == owner: result = max(result, item.aiGroup)
 
-proc clearAi*(scene: var Scene, group = 0): bool =
+proc clearAi*(scene: var Scene, group = 0, owner = ""): bool =
   ## Removes the AI's items of `group`, or all of them for 0; the user's drawing stays.
-  ## Each removal is an undo step.
+  if scene.revising or scene.moving or scene.erasing: return false
+  scene.beginErase()
+  defer: scene.endErase()
   for i in countdown(scene.items.high - ord(scene.drawing), 0):
     let item = scene.items[i].aiGroup
-    if item > 0 and group in [0, item]:
+    if item > 0 and group in [0, item] and scene.items[i].owner == owner:
       scene.removeAt(i)
       result = true
 
@@ -347,19 +493,27 @@ proc clearAi*(scene: var Scene, group = 0): bool =
 ############################
 
 proc undo*(scene: var Scene): bool =
-  if scene.drawing or scene.undoStack.len == 0:
+  ## Apply one user action, including all changes belonging to its group.
+  if scene.drawing or scene.erasing or scene.moving or scene.undoStack.len == 0:
     return false
-  var change = scene.undoStack.pop()
-  scene.flip(change)
-  scene.redoStack.add(change)
+  while true:
+    var change = scene.undoStack.pop()
+    scene.flip(change)
+    scene.redoStack.add(move(change))
+    if scene.undoStack.len == 0 or not together(scene.undoStack[^1], scene.redoStack[^1]):
+      break
   true
 
 proc redo*(scene: var Scene): bool =
-  if scene.drawing or scene.redoStack.len == 0:
+  ## Apply one user action, including all changes belonging to its group.
+  if scene.drawing or scene.erasing or scene.moving or scene.redoStack.len == 0:
     return false
-  var change = scene.redoStack.pop()
-  scene.flip(change)
-  scene.undoStack.add(change)
+  while true:
+    var change = scene.redoStack.pop()
+    scene.flip(change)
+    scene.undoStack.add(move(change))
+    if scene.redoStack.len == 0 or not together(scene.redoStack[^1], scene.undoStack[^1]):
+      break
   true
 
 proc clear*(scene: var Scene) =
@@ -369,8 +523,7 @@ proc clear*(scene: var Scene) =
     return
   var change = Change(index: 0, count: scene.items.len, present: true)
   scene.flip(change)
-  scene.undoStack.add(change)
-  scene.redoStack.setLen(0)
+  scene.record(move(change))
 
 proc stash*(scene: var Scene): Scene =
   ## What closing keeps: an empty scene whose one undo step brings the drawing back, so
@@ -378,6 +531,7 @@ proc stash*(scene: var Scene): Scene =
   ## last is kept instead (a clear just before closing). The rest of the history goes.
   scene.cancel()
   if scene.items.len > 0:
-    result.undoStack.add(Change(count: scene.items.len, items: move(scene.items)))
+    result.record(Change(count: scene.items.len, items: move(scene.items)))
   elif scene.undoStack.len > 0 and not scene.undoStack[^1].present:
-    result.undoStack.add(scene.undoStack.pop())
+    discard scene.undo()
+    result.record(Change(count: scene.items.len, items: move(scene.items)))

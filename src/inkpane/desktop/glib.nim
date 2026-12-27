@@ -147,3 +147,5 @@ proc finish*(builder: GVariantBuilder): GVariant =
   ## for it in a g_variant_new format string.)
   result = g_variant_builder_end(builder)
   g_variant_builder_unref(builder)
+
+proc g_dbus_method_invocation_get_sender*(invocation: pointer): cstring {.cdecl, importc, dynlib: gioLib.}

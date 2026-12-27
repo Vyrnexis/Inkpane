@@ -8,12 +8,11 @@ through to show it working, press the key again and it is gone.
 
 ## Why Inkpane
 
-- **Small and fast.** A ~285 KB program that waits in the tray at about 10 MB of memory
-  and no CPU. Drawing is one cached mesh per monitor, anti-aliased, at full refresh rate.
+- **Small and fast.** The ~330 KiB executable sleeps while waiting for desktop events. Drawing is one cached mesh per monitor, anti-aliased, at full refresh rate.
 - **The tools people actually use.** Pen, rectangle, diamond, ellipse, arrow, line,
   highlighter, text, numbered step markers, laser pointer, spotlight and an eraser, with
-  a whiteboard and blackboard. No selection, no layers, nothing to save: annotate, then it
-  is gone.
+  a whiteboard and blackboard. Move a mark with Alt+drag or double-click a label
+  with the text tool to edit it. Closing the overlay clears it.
 - **Excalidraw's keys.** Tools on the number keys and letters (2 / R rectangle, 5 / A
   arrow, 7 / P pen …), Shift for squares and 15° angles, Ctrl from the centre.
 - **Click-through.** Keep your drawing on screen while you click and type in the app
@@ -26,8 +25,12 @@ through to show it working, press the key again and it is gone.
 ## Quick start
 
 New to it? **Take the tour**: pick *Take the Tour* in the tray icon's menu, or run
-`inkpane --tour`. On the whiteboard it walks you through every tool and key, one step at
-a time, moving on as you do each one. It takes a few minutes.
+`inkpane --tour`. Seven short exercises take you from drawing a box on a whiteboard
+to clicking through to a real app and taking a screenshot.
+
+The toolbar wraps on narrow displays. In [settings](GUIDE.md#settings), you can
+choose a compact or vertical layout, remap tool letters and pick a screenshot
+destination. Press **F5** while drawing to reload settings. Font changes need a restart.
 
 | Key | |
 |---|---|
@@ -38,16 +41,22 @@ a time, moving on as you do each one. It takes a few minutes.
 | `-` `+`, `[` `]` or wheel | Thinner / thicker (or spotlight size) |
 | F | Fill rectangles, diamonds and ellipses |
 | Shift / Ctrl while dragging | Square, snap to 15° / draw from the centre |
-| Right drag | Erase |
+| Right drag | Erase a group of marks with one gesture |
+| Alt+drag / Alt+Delete | Move or remove a mark under the pointer |
+| Double-click a label with the text tool | Edit the label |
 | Ctrl+Z | Undo |
 | Ctrl+Shift+Z or Ctrl+Y | Redo |
-| C or Delete | Clear (Ctrl+Z brings it back) |
+| C or Delete / Shift+C | Clear all monitors / just the active monitor |
 | 1 / V | Click-through: apps get the mouse and keys, your drawing stays |
 | Ctrl+W / Ctrl+B | Whiteboard / blackboard |
-| Ctrl+S / Ctrl+Shift+S | Screenshot: drag an area (or click / Enter for the whole screen); Shift+S grabs the monitor at once |
-| Tab | Hide or show the toolbar |
+| Ctrl+S / Ctrl+Shift+S | Screenshot: drag an area (or click / Enter for the whole screen); Ctrl+Shift+S grabs the monitor at once |
+| Tab / Home | Hide or show the toolbar / reset its position |
+| F2 | Freeze the desktop or return to live drawing |
+| F3 | Toggle a 2× magnifier on the frozen desktop |
+| F4 | Hide or restore marks without clearing history |
+| F5 | Reload settings except the font |
 | F1 | Every key, on screen |
-| Esc | Cancel the shape being drawn, or close and clear (Ctrl+Z next time brings it back) |
+| Esc | Cancel the current action, unfreeze the desktop or close and clear |
 
 The [user guide](GUIDE.md) explains every tool, click-through, the boards, settings,
 scripting and troubleshooting.
@@ -104,7 +113,7 @@ and Fedora 42); install it and the other [requirements](#requirements) first.
 **From source** (needs Nim 2.2+):
 
 ```bash
-nimble install https://github.com/nim-lang/sdl3
+nimble install https://github.com/nim-lang/sdl3#533d22196dab2ea637ea0131171ed3f8db61fe90
 nimble Release
 scripts/install-user.sh        # or: scripts/install-user.sh --autostart
 inkpane &
@@ -123,14 +132,15 @@ without the shortcut portal, bind `inkpane --toggle` to a key yourself (see the
 
 ## Size and speed
 
-Measured on a release build (x86-64, KDE Plasma):
+The 0.7.0 release build measured about 330 KiB on x86-64 Linux with Nim 2.4.4.
+It links SDL3, libwayland-client, libm and libc. The performance figures below
+come from an earlier build on KDE Plasma and have not been remeasured for 0.7.0.
 
 | | |
 |---|---|
-| Binary | ~285 KB; links only SDL3, libwayland-client and libc |
 | Runs on | Any 64-bit x86 CPU (no AVX needed) with glibc 2.34 or newer |
 | Idle in the background | ~10 MB resident (~1.5 MB of it Inkpane's own), 0 % CPU |
-| Drawing | ~8 µs per pen point; one draw call per monitor per frame |
+| Drawing | ~8 µs per pen point |
 | Undo or erase on a busy screen | under 4 ms to rebuild 30 000 points |
 
 Lines and shapes are triangles with a one-pixel fading edge for anti-aliasing, so no
